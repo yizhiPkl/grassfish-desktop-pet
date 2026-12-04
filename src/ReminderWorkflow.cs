@@ -48,9 +48,12 @@ namespace DesktopKitten {
     }
     public sealed partial class Scheduler {
         string lastReady;bool lastQuiet;DateTime historyPruneDay=DateTime.MinValue;
-        public Reminder Current(DateTime local,DateTime utc){
+        public List<Reminder> ReadyReminders(DateTime local,DateTime utc){
             bool quiet=QuietPolicy.IsQuiet(settings,local,utc);
-            return settings.Pending.Where(r=>r.SnoozeUntilUtc<=utc&&(!quiet||r.AllowDuringQuiet||ReminderWorkflow.IsPreview(r))).OrderByDescending(r=>r.AllowDuringQuiet).ThenBy(r=>r.Due).FirstOrDefault();
+            return settings.Pending.Where(r=>r.SnoozeUntilUtc<=utc&&(!quiet||r.AllowDuringQuiet||ReminderWorkflow.IsPreview(r))).OrderByDescending(r=>r.AllowDuringQuiet).ThenBy(r=>r.Due).ToList();
+        }
+        public Reminder Current(DateTime local,DateTime utc){
+            return ReadyReminders(local,utc).FirstOrDefault();
         }
         bool PresentationChanged(DateTime local,DateTime utc){var item=Current(local,utc);string key=item==null?null:item.Key;bool quiet=QuietPolicy.IsQuiet(settings,local,utc);bool priorSummary=settings.QuietSummaryPending;if((quiet||lastQuiet)&&SummaryItems(utc).Count>1)settings.QuietSummaryPending=true;bool changed=key!=lastReady||quiet!=lastQuiet||priorSummary!=settings.QuietSummaryPending;lastReady=key;lastQuiet=quiet;return changed;}
         public List<Reminder> SummaryItems(DateTime utc){return settings.Pending.Where(r=>r.SnoozeUntilUtc<=utc&&!r.AllowDuringQuiet&&!ReminderWorkflow.IsPreview(r)).ToList();}

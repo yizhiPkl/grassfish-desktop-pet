@@ -24,10 +24,12 @@ namespace DesktopKitten {
         readonly string assetRoot;readonly HashSet<string> opening=new HashSet<string>();
         readonly HashSet<uint> browserPids=new HashSet<uint>();
         readonly DispatcherTimer warmTimer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(15)};
+        readonly DispatcherTimer spinTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(33)};
+        readonly RotateTransform spinTransform=new RotateTransform(0,15,15);
         readonly System.Diagnostics.Stopwatch loadWatch=new System.Diagnostics.Stopwatch();
         public double LastColdLoadMilliseconds;public int WarmReopens;public string LastVisibilityReason;public bool WarmCached {get{return view!=null&&!expanded;}}
         WebView2CompositionControl view;Task releaseTask=Task.FromResult(true),initializationTask=Task.FromResult(true);int generation;
-        string nonce,lastLayout="",lastShape="",lastPayload,localComponents;bool ready,closed,expanded,interactive,publishing,dirty;
+        string nonce,lastLayout="",lastShape="",lastBadgeVisual="",lastPayload,localComponents;bool ready,closed,expanded,interactive,publishing,dirty,badgeHovered;
         double measuredHeight=56;NativeTaskPose pose;public string Error;public int QaSendAttempts,QaOpenAttempts;public string QaOpenTarget,QaOpenError;internal string QaRealNavigationTarget;internal bool QaRealNavigationConfirmed;
         public int ViewCreations,ViewReleases,PublishCount,ShapeUpdates;public uint LastBrowserProcessId;
         public int ActivityCount {get{return ledger.Items.Count;}}
@@ -46,21 +48,116 @@ namespace DesktopKitten {
         [DllImport("gdi32.dll")]static extern int CombineRgn(IntPtr target,IntPtr a,IntPtr b,int mode);
         [DllImport("gdi32.dll")]static extern bool DeleteObject(IntPtr target);
         [DllImport("user32.dll")]static extern int SetWindowRgn(IntPtr hwnd,IntPtr region,bool redraw);
-        static ControlTemplate PillTemplate(){
+        static ControlTemplate BareButtonTemplate(){
+            var c=new FrameworkElementFactory(typeof(ContentPresenter));c.SetValue(ContentPresenter.HorizontalAlignmentProperty,HorizontalAlignment.Center);c.SetValue(ContentPresenter.VerticalAlignmentProperty,VerticalAlignment.Center);
+            return new ControlTemplate(typeof(Button)){VisualTree=c};
+        }
+        static ControlTemplate LoadingPillTemplate(){
             var b=new FrameworkElementFactory(typeof(Border));b.SetValue(Border.CornerRadiusProperty,new CornerRadius(12));
-            b.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));b.SetValue(Border.BorderBrushProperty,new SolidColorBrush(Color.FromArgb(100,255,255,255)));b.SetValue(Border.BorderThicknessProperty,new Thickness(1));
+            b.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));b.SetValue(Border.BorderBrushProperty,new SolidColorBrush(Color.FromArgb(95,22,34,46)));b.SetValue(Border.BorderThicknessProperty,new Thickness(0.8));
             var c=new FrameworkElementFactory(typeof(ContentPresenter));c.SetValue(ContentPresenter.HorizontalAlignmentProperty,HorizontalAlignment.Center);c.SetValue(ContentPresenter.VerticalAlignmentProperty,VerticalAlignment.Center);b.AppendChild(c);
-            var template=new ControlTemplate(typeof(Button)){VisualTree=b};var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};hover.Setters.Add(new Setter(Control.BackgroundProperty,new SolidColorBrush(Color.FromArgb(249,255,255,255))));template.Triggers.Add(hover);return template;
+            return new ControlTemplate(typeof(Button)){VisualTree=b};
+        }
+        static UIElement WarmDot(Color light,Color mid,Color rim,Color halo,double size){
+            var box=new Grid{Width=size*2.4,Height=size*2.4,IsHitTestVisible=false,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+            var glow=new System.Windows.Shapes.Ellipse{Width=size*2.2,Height=size*2.2};
+            glow.Fill=new RadialGradientBrush(halo,Color.FromArgb(0,halo.R,halo.G,halo.B));
+            box.Children.Add(glow);
+            var gem=new System.Windows.Shapes.Ellipse{Width=size,Height=size};
+            var fill=new RadialGradientBrush{GradientOrigin=new Point(0.34,0.30),Center=new Point(0.46,0.46)};
+            fill.GradientStops.Add(new GradientStop(light,0));fill.GradientStops.Add(new GradientStop(mid,0.55));fill.GradientStops.Add(new GradientStop(rim,1));
+            gem.Fill=fill;box.Children.Add(gem);
+            var glint=new System.Windows.Shapes.Ellipse{Width=Math.Max(1.4,size*0.32),Height=Math.Max(1.4,size*0.32),Fill=new SolidColorBrush(Color.FromArgb(235,255,255,255)),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(-size*0.26,-size*0.26,0,0)};
+            box.Children.Add(glint);
+            return box;
+        }
+        UIElement OrbitingArc(double size){
+            double c=size/2.0,rad=c-3.0;
+            spinTransform.CenterX=c;spinTransform.CenterY=c;
+            double sx=c,sy=c-rad;
+            double ex=c+rad*Math.Sin(2.15),ey=c-rad*Math.Cos(2.15);
+            string d=string.Format(System.Globalization.CultureInfo.InvariantCulture,"M {0:0.##},{1:0.##} A {2:0.##},{2:0.##} 0 0 1 {3:0.##},{4:0.##}",sx,sy,rad,ex,ey);
+            var box=new Grid{Width=size,Height=size,IsHitTestVisible=false};
+            var halo=new System.Windows.Shapes.Path{Width=size,Height=size,Data=Geometry.Parse(d),Stroke=new SolidColorBrush(Color.FromArgb(72,54,205,148)),StrokeThickness=4.2,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,RenderTransform=spinTransform};
+            var arc=new System.Windows.Shapes.Path{Width=size,Height=size,Data=Geometry.Parse(d),StrokeThickness=2.0,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,RenderTransform=spinTransform};
+            arc.Stroke=new LinearGradientBrush(Color.FromRgb(28,158,110),Color.FromRgb(128,242,194),new Point(0.1,0.1),new Point(0.9,0.9));
+            box.Children.Add(halo);box.Children.Add(arc);
+            return box;
+        }
+        static UIElement BottomStatusRim(double size,Color glowColor,Color strokeA,Color strokeB){
+            double c=size/2.0,rad=c-3.0,a1=Math.PI*0.72,a2=Math.PI*1.28;
+            double sx=c+rad*Math.Sin(a1),sy=c-rad*Math.Cos(a1);
+            double ex=c+rad*Math.Sin(a2),ey=c-rad*Math.Cos(a2);
+            string d=string.Format(System.Globalization.CultureInfo.InvariantCulture,"M {0:0.##},{1:0.##} A {2:0.##},{2:0.##} 0 0 1 {3:0.##},{4:0.##}",sx,sy,rad,ex,ey);
+            var box=new Grid{Width=size,Height=size,IsHitTestVisible=false};
+            box.Children.Add(new System.Windows.Shapes.Path{Width=size,Height=size,Data=Geometry.Parse(d),Stroke=new SolidColorBrush(glowColor),StrokeThickness=4.4,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round});
+            box.Children.Add(new System.Windows.Shapes.Path{Width=size,Height=size,Data=Geometry.Parse(d),Stroke=new LinearGradientBrush(strokeA,strokeB,new Point(0,0.5),new Point(1,0.5)),StrokeThickness=2.1,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round});
+            return box;
+        }
+        static UIElement LiquidGlassShell(double width,double height,bool flatIdle,bool hasNumber,bool hovered,UIElement content){
+            double r=height/2.0;
+            // Subtle floating ambient shadow
+            var outer=new Border{Width=width,Height=height,CornerRadius=new CornerRadius(r),BorderThickness=new Thickness(0.65),BorderBrush=new SolidColorBrush(Color.FromArgb(hovered?(byte)92:(byte)64,18,30,44))};
+            outer.Effect=new System.Windows.Media.Effects.DropShadowEffect{Color=Color.FromRgb(14,24,36),BlurRadius=flatIdle?6:9,ShadowDepth=flatIdle?1.8:2.6,Direction=270,Opacity=hovered?0.30:0.22};
+            // Genuine translucent optical liquid interior (clear center, luminous glass wall at edges)
+            var body=new RadialGradientBrush{GradientOrigin=new Point(0.42,0.34),Center=new Point(0.5,0.5),RadiusX=0.56,RadiusY=0.58};
+            body.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)48:(byte)20,255,255,255),0.0));
+            body.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)74:(byte)38,224,238,252),0.66));
+            body.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)155:(byte)112,255,255,255),0.93));
+            body.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)222:(byte)184,255,255,255),1.0));
+            // Bright Fresnel rim highlight (top-left bright white -> cool side -> bottom caustic bounce)
+            var rim=new LinearGradientBrush{StartPoint=new Point(0.15,0),EndPoint=new Point(0.85,1)};
+            rim.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)255:(byte)248,255,255,255),0.0));
+            rim.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)145:(byte)92,208,228,246),0.48));
+            rim.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)236:(byte)200,244,250,255),1.0));
+            var glass=new Border{CornerRadius=new CornerRadius(Math.Max(1,r-0.65)),BorderThickness=new Thickness(1.05),BorderBrush=rim,Background=body,ClipToBounds=true};
+            var layers=new Grid();
+            // Soft curved spherical specular sheen (no hard rectangular box edge)
+            var meniscus=new System.Windows.Shapes.Ellipse{Width=width*0.72,Height=height*0.54,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,-height*0.08,0,0),IsHitTestVisible=false};
+            var menFill=new RadialGradientBrush{GradientOrigin=new Point(0.5,0.22),Center=new Point(0.5,0.26),RadiusX=0.55,RadiusY=0.68};
+            menFill.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)230:(byte)198,255,255,255),0.0));
+            menFill.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)95:(byte)72,255,255,255),0.48));
+            menFill.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,255,255),1.0));
+            meniscus.Fill=menFill;
+            layers.Children.Add(meniscus);
+            // Smooth lower internal caustic light bounce (organic radial ellipse, zero hard seam)
+            var caustic=new System.Windows.Shapes.Ellipse{Width=width*0.64,Height=height*0.38,VerticalAlignment=VerticalAlignment.Bottom,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,-height*0.06),IsHitTestVisible=false};
+            var cauFill=new RadialGradientBrush{GradientOrigin=new Point(0.5,0.82),Center=new Point(0.5,0.78),RadiusX=0.55,RadiusY=0.65};
+            cauFill.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)165:(byte)132,255,255,255),0.0));
+            cauFill.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,255,255),1.0));
+            caustic.Fill=cauFill;
+            layers.Children.Add(caustic);
+            // Soft inner core diffusion strictly under centered numeral so outer ring remains pure transparent glass
+            if(hasNumber){
+                double mistSize=Math.Min(width,height)*0.66;
+                var mist=new System.Windows.Shapes.Ellipse{Width=mistSize,Height=mistSize,IsHitTestVisible=false};
+                var mistFill=new RadialGradientBrush();
+                mistFill.GradientStops.Add(new GradientStop(Color.FromArgb(206,255,255,255),0.0));
+                mistFill.GradientStops.Add(new GradientStop(Color.FromArgb(118,248,251,255),0.48));
+                mistFill.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,255,255),0.92));
+                mist.Fill=mistFill;
+                layers.Children.Add(mist);
+            }
+            layers.Children.Add(content);
+            glass.Child=layers;outer.Child=glass;return outer;
+        }
+        Size BadgeDimensions(){
+            if(expanded)return new Size(30,30);
+            if(!app.Codex.Current.Connected)return new Size(34,15);
+            if(ActivityCount<=0)return new Size(34,14);
+            return ActivityCount>99?new Size(34,34):new Size(30,30);
         }
         public TaskBadgeWindow(KittenApp app){
-            this.app=app;assetRoot=Path.Combine(Path.GetDirectoryName(app.Exe),"assets/native-task-ui");Title="草鱼 · 任务通知";Width=48;Height=48;
+            this.app=app;assetRoot=Path.Combine(Path.GetDirectoryName(app.Exe),"assets/native-task-ui");Title="草鱼 · 任务通知";Width=64;Height=48;
             WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;AllowsTransparency=true;Background=Brushes.Transparent;Topmost=true;ShowActivated=false;ShowInTaskbar=app.Qa;
-            Content=root;root.Children.Add(light);badge.Content=badgeText;badge.Width=badge.Height=24;badge.Template=PillTemplate();badge.Background=new SolidColorBrush(Color.FromArgb(230,255,255,255));badge.Foreground=new SolidColorBrush(Color.FromRgb(26,28,31));badgeText.FontWeight=FontWeights.Medium;badge.Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=4,ShadowDepth=1,Opacity=.14};badge.Cursor=System.Windows.Input.Cursors.Hand;badge.Focusable=false;
+            Content=root;root.Children.Add(light);badge.Template=BareButtonTemplate();badge.Foreground=new SolidColorBrush(Color.FromRgb(28,38,48));badge.Cursor=System.Windows.Input.Cursors.Hand;badge.Focusable=false;
+            badge.MouseEnter+=(s,e)=>{badgeHovered=true;DrawLight();};badge.MouseLeave+=(s,e)=>{badgeHovered=false;DrawLight();};
             badge.Click+=(s,e)=>{if(expanded)Collapse();else Expand();};light.Children.Add(badge);
-            loading.Template=PillTemplate();loading.Background=new SolidColorBrush(Color.FromArgb(242,255,255,255));loading.Padding=new Thickness(10,5,10,5);loading.FontSize=11;loading.Content="加载任务…";loading.Focusable=false;loading.Click+=(s,e)=>{if(!app.Codex.Current.Connected){app.Codex.Refresh();}else if(Error!=null){Error=null;StartView();}else Collapse();};light.Children.Add(loading);
+            loading.Template=LoadingPillTemplate();loading.Background=new SolidColorBrush(Color.FromArgb(242,255,255,255));loading.Padding=new Thickness(10,5,10,5);loading.FontSize=11;loading.Content="加载任务…";loading.Focusable=false;loading.Click+=(s,e)=>{if(!app.Codex.Current.Connected){app.Codex.Refresh();}else if(Error!=null){Error=null;StartView();}else Collapse();};light.Children.Add(loading);
             warmTimer.Tick+=(s,e)=>{warmTimer.Stop();if(!expanded)ReleaseView();};
+            spinTimer.Tick+=(s,e)=>{spinTransform.Angle=(spinTransform.Angle+5.5)%360;};
             SourceInitialized+=(s,e)=>{WindowNative.NoActivate(this,!app.Qa);lastShape="";ShapeWindow();};
-            Closed+=(s,e)=>{closed=true;warmTimer.Stop();SetInteractive(false);ReleaseView();};
+            Closed+=(s,e)=>{closed=true;warmTimer.Stop();spinTimer.Stop();SetInteractive(false);ReleaseView();};
         }
         bool Current(WebView2CompositionControl target,int token){return !closed&&ReferenceEquals(view,target)&&generation==token;}
         bool CanExpand {get{return !closed&&!app.UpdatePreparing&&expanded&&app.Pet.IsVisible&&app.Config.MonitorCodex&&app.Codex.Current.Connected;}}
@@ -116,8 +213,9 @@ namespace DesktopKitten {
             ledger.Apply(app.Codex.Current);
             var c=app.Codex.Current;
             bool petAvailable=app.Pet.IsVisible||app.HeadlessQa;
-            if(!petAvailable||!app.Config.MonitorCodex||!(c.Connected||c.DesktopRunning)){LastVisibilityReason=!petAvailable?"pet-hidden":!app.Config.MonitorCodex?"integration-disabled":"codex-not-running";expanded=false;ReleaseView();SetInteractive(false);Hide();return;}
-            if(!PopupRequested){LastVisibilityReason="popup-disabled";ReleaseView();SetInteractive(false);Hide();return;}
+            bool running=!app.Qa&&expanded&&CodexWindowActivation.IsRunning();
+            if(!petAvailable||!app.Config.MonitorCodex||!(c.Connected||c.DesktopRunning||running)){LastVisibilityReason=!petAvailable?"pet-hidden":!app.Config.MonitorCodex?"integration-disabled":"codex-not-running";expanded=false;spinTimer.Stop();ReleaseView();SetInteractive(false);Hide();return;}
+            if(!PopupRequested){LastVisibilityReason="popup-disabled";spinTimer.Stop();ReleaseView();SetInteractive(false);Hide();return;}
             LastVisibilityReason=c.Connected?(ActivityCount==0?"connected-empty":"connected-tasks"):"reconnecting";
             if(!c.Connected){SetInteractive(false);ReleaseView();}
             Position();if(!IsVisible&&!app.HeadlessQa)Show();DrawLight();if(expanded&&c.Connected&&!app.HeadlessQa){warmTimer.Stop();if(view!=null&&ready){view.CoreWebView2.Resume();view.Visibility=Visibility.Visible;}else if(Error==null)StartView();}Publish();
@@ -131,18 +229,53 @@ namespace DesktopKitten {
         public void Position(){
             var pet=app.Pet;if(double.IsNaN(pet.Left)||double.IsNaN(pet.Top))return;
             var area=WindowNative.WorkArea(pet,new Point(pet.CatBounds.Left+pet.CatBounds.Width/2,pet.CatBounds.Top+pet.CatBounds.Height/2));
-            pose=NativeTaskPlacement.Place(new Rect(pet.Left,pet.Top,pet.Width,pet.Height),area,expanded,measuredHeight);
+            var size=BadgeDimensions();
+            pose=NativeTaskPlacement.Place(new Rect(pet.Left,pet.Top,pet.Width,pet.Height),area,expanded,measuredHeight,size.Width,size.Height);
             var b=pose.Window;if(Math.Abs(Left-b.Left)>.1||double.IsNaN(Left))Left=b.Left;if(Math.Abs(Top-b.Top)>.1||double.IsNaN(Top))Top=b.Top;if(Math.Abs(Width-b.Width)>.1)Width=b.Width;if(Math.Abs(Height-b.Height)>.1)Height=b.Height;
             ShapeWindow();DrawLight();string key=b.ToString()+";"+pose.Badge.ToString()+";"+pose.Tray.ToString();if(lastLayout!=key){lastLayout=key;Publish();}
         }
         void DrawLight(){
-            light.Visibility=ready&&expanded?Visibility.Collapsed:Visibility.Visible;if(pose==null)return;
-            badgeText.Text=app.Codex.Current.Connected?ActivityCount.ToString():"…";
-            if(expanded){var chevron=new System.Windows.Shapes.Path{Data=Geometry.Parse(pose.TrayAbove?"M 0,0 L 5,5 L 10,0":"M 0,5 L 5,0 L 10,5"),Stroke=badge.Foreground,StrokeThickness=1.7,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};badge.Content=chevron;}else badge.Content=badgeText;
-            badge.ToolTip=expanded?"收起任务":app.Codex.Current.Connected?"显示任务，共 "+ActivityCount+" 个":app.Codex.Current.Detail;
+            bool connected=app.Codex.Current.Connected;int count=ActivityCount;
+            badgeText.Text=connected?count.ToString():"…";
+            var items=ledger.Items;
+            bool anyRunning=connected&&items.Any(x=>x.IsLoading);
+            bool anyAttention=connected&&!anyRunning&&items.Any(x=>x.Level=="warning");
+            bool anyError=connected&&!anyRunning&&!anyAttention&&items.Any(x=>x.Level=="danger");
+            bool lightVisible=!(ready&&expanded);
+            light.Visibility=lightVisible?Visibility.Visible:Visibility.Collapsed;
+            if(!closed&&lightVisible&&!expanded&&anyRunning){if(!spinTimer.IsEnabled)spinTimer.Start();}else spinTimer.Stop();
+            if(pose==null)return;
+            var size=BadgeDimensions();badge.Width=size.Width;badge.Height=size.Height;
+            string visualKey=expanded+"|"+connected+"|"+count+"|"+anyRunning+"|"+anyAttention+"|"+anyError+"|"+pose.TrayAbove+"|"+badgeHovered+"|"+size.Width+"x"+size.Height;
+            if(visualKey!=lastBadgeVisual){
+                lastBadgeVisual=visualKey;
+                UIElement inner;bool flatIdle=false,hasNumber=false;
+                if(expanded){
+                    hasNumber=true;
+                    inner=new System.Windows.Shapes.Path{Data=Geometry.Parse(pose.TrayAbove?"M 0,0 L 5,5 L 10,0":"M 0,5 L 5,0 L 10,5"),Stroke=badge.Foreground,StrokeThickness=1.8,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+                }else if(!connected){
+                    flatIdle=true;
+                    var dots=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+                    for(int i=0;i<3;i++)dots.Children.Add(new System.Windows.Shapes.Ellipse{Width=3.0,Height=3.0,Margin=new Thickness(1.4,0,1.4,0),Fill=new SolidColorBrush(Color.FromArgb(i==1?(byte)230:(byte)170,214,146,42))});
+                    inner=dots;
+                }else if(count<=0){
+                    flatIdle=true;
+                    inner=WarmDot(Color.FromRgb(210,252,230),Color.FromRgb(67,190,138),Color.FromRgb(35,140,96),Color.FromArgb(118,67,190,138),5.4);
+                }else{
+                    hasNumber=true;
+                    var layer=new Grid{Width=size.Width,Height=size.Height};
+                    UIElement rimEffect=anyRunning?OrbitingArc(size.Width):anyAttention?BottomStatusRim(size.Width,Color.FromArgb(88,229,155,44),Color.FromRgb(218,136,18),Color.FromRgb(248,186,68)):anyError?BottomStatusRim(size.Width,Color.FromArgb(88,220,91,83),Color.FromRgb(196,62,56),Color.FromRgb(240,118,110)):BottomStatusRim(size.Width,Color.FromArgb(72,56,168,122),Color.FromRgb(40,145,102),Color.FromRgb(98,214,166));
+                    layer.Children.Add(rimEffect);
+                    var num=new TextBlock{Text=count>99?"99+":count.ToString(),FontFamily=new FontFamily("Segoe UI"),FontSize=count>=10?11.5:12.5,FontWeight=FontWeights.SemiBold,Foreground=badge.Foreground,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,-0.5,0,0)};
+                    layer.Children.Add(num);
+                    inner=layer;
+                }
+                badge.Content=LiquidGlassShell(size.Width,size.Height,flatIdle,hasNumber,badgeHovered,inner);
+            }
+            badge.ToolTip=expanded?"收起任务":connected?(count>0?"显示任务，共 "+count+" 个":"Codex 已连接，暂无进行中任务 · 点击查看"):app.Codex.Current.Detail;
             Canvas.SetLeft(badge,pose.Badge.Left-pose.Window.Left);Canvas.SetTop(badge,pose.Badge.Top-pose.Window.Top);
             loading.Visibility=expanded&&!pose.Tray.IsEmpty?Visibility.Visible:Visibility.Collapsed;
-            if(!pose.Tray.IsEmpty){Canvas.SetLeft(loading,pose.Tray.Left-pose.Window.Left+(pose.Tray.Width-142)/2);Canvas.SetTop(loading,pose.Tray.Top-pose.Window.Top);loading.Width=Math.Min(142,pose.Tray.Width);loading.Height=Math.Min(28,pose.Tray.Height);loading.Content=!app.Codex.Current.Connected?app.Codex.Current.RetryLabel:Error!=null?(Error.Contains("未适配")?"任务界面未适配 · 重试":"任务未就绪 · 点此重试"):"加载任务…";loading.ToolTip=Error??app.Codex.Current.Detail;}
+            if(!pose.Tray.IsEmpty){Canvas.SetLeft(loading,pose.Tray.Left-pose.Window.Left+(pose.Tray.Width-142)/2);Canvas.SetTop(loading,pose.Tray.Top-pose.Window.Top);loading.Width=Math.Min(142,pose.Tray.Width);loading.Height=Math.Min(28,pose.Tray.Height);loading.Content=!connected?app.Codex.Current.RetryLabel:Error!=null?(Error.Contains("未适配")?"任务界面未适配 · 重试":"任务未就绪 · 点此重试"):"加载任务…";loading.ToolTip=Error??app.Codex.Current.Detail;}
         }
         void ShapeWindow(){
             if(pose==null)return;var source=PresentationSource.FromVisual(this);if(source==null)return;var m=source.CompositionTarget.TransformToDevice;
@@ -151,7 +284,7 @@ namespace DesktopKitten {
             Func<Rect,IntPtr> region=r=>{r.Offset(-pose.Window.Left,-pose.Window.Top);r.Inflate(10,10);var a=m.Transform(r.TopLeft);var b=m.Transform(r.BottomRight);return CreateRoundRectRgn((int)Math.Floor(a.X),(int)Math.Floor(a.Y),(int)Math.Ceiling(b.X),(int)Math.Ceiling(b.Y),18,18);};
             IntPtr total=region(pose.Badge);if(!pose.Tray.IsEmpty){IntPtr second=region(pose.Tray);CombineRgn(total,total,second,2);DeleteObject(second);}if(SetWindowRgn(new WindowInteropHelper(this).Handle,total,true)==0){DeleteObject(total);lastShape="";}
         }
-        object Snapshot(){var b=pose.Window;var t=pose.Tray;return new{connected=app.Codex.Current.Connected,detail=app.Codex.Current.Detail,expanded,delivery=state.Export(),items=ledger.Items.Select(x=>new{id=x.Task.Id,turnKey=x.TurnKey,title=x.Task.Title,body=x.Body,level=x.Level,isLoading=x.IsLoading,canReply=x.Task.CanReply&&app.Codex.Current.Connected}).ToArray(),layout=new{badgeX=pose.Badge.Left-b.Left,badgeY=pose.Badge.Top-b.Top,trayX=t.IsEmpty?0:t.Left-b.Left,trayY=t.IsEmpty?0:t.Top-b.Top,trayWidth=t.IsEmpty?360:t.Width,maxHeight=t.IsEmpty?56:t.Height,above=pose.TrayAbove}};}
+        object Snapshot(){var b=pose.Window;var t=pose.Tray;return new{connected=app.Codex.Current.Connected,detail=app.Codex.Current.Detail,expanded,delivery=state.Export(),items=ledger.Items.Select(x=>new{id=x.Task.Id,turnKey=x.TurnKey,title=x.Task.Title,body=x.Body,level=x.Level,isLoading=x.IsLoading,canReply=x.Task.CanReply&&app.Codex.Current.Connected}).ToArray(),layout=new{badgeX=pose.Badge.Left-b.Left,badgeY=pose.Badge.Top-b.Top,badgeWidth=pose.Badge.Width,badgeHeight=pose.Badge.Height,trayX=t.IsEmpty?0:t.Left-b.Left,trayY=t.IsEmpty?0:t.Top-b.Top,trayWidth=t.IsEmpty?360:t.Width,maxHeight=t.IsEmpty?56:t.Height,above=pose.TrayAbove}};}
         async void Publish(){
             dirty=true;if(!ready||closed||pose==null||publishing||view==null)return;publishing=true;var target=view;int token=generation;
             try{while(dirty&&ready&&Current(target,token)){dirty=false;string payload=json.Serialize(Snapshot());if(lastPayload==payload)continue;await target.CoreWebView2.ExecuteScriptAsync("window.grassFish&&window.grassFish.update("+payload+");");if(Current(target,token)){lastPayload=payload;PublishCount++;}}}
@@ -187,6 +320,7 @@ namespace DesktopKitten {
         public async Task<bool> WaitReleased(int milliseconds){var task=releaseTask;return await Task.WhenAny(task,Task.Delay(milliseconds))==task&&view==null;}
         public async Task Capture(string path){
             if(ready&&expanded&&view!=null){using(var stream=File.Create(path))await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);return;}
+            if(!IsVisible){root.Measure(new Size(Width,Height));root.Arrange(new Rect(0,0,Width,Height));}
             root.UpdateLayout();var image=new RenderTargetBitmap((int)Math.Ceiling(Width),(int)Math.Ceiling(Height),96,96,PixelFormats.Pbgra32);image.Render(root);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using(var stream=File.Create(path))encoder.Save(stream);
         }
         public Task<string> QaScript(string script){if(!app.Qa||!ready||view==null)throw new InvalidOperationException("只能在已就绪的隔离QA任务界面运行脚本");return view.CoreWebView2.ExecuteScriptAsync(script);}

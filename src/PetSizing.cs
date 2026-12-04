@@ -9,6 +9,11 @@ namespace DesktopKitten {
         public static Rect ResizeKeepingFeet(Rect old,string preset) {
             var size=Dimensions(preset);return new Rect(old.Left+(old.Width-size.Width)/2,old.Bottom-size.Height,size.Width,size.Height);
         }
+        public static Point InitialPosition(Settings config,Rect fallbackArea,Size catSize) {
+            bool valid=config!=null&&!double.IsNaN(config.X)&&!double.IsInfinity(config.X)&&!double.IsNaN(config.Y)&&!double.IsInfinity(config.Y);
+            bool hasPosition=valid&&(config.HasPosition??!(config.X==-1&&config.Y==-1));
+            return hasPosition?new Point(config.X,config.Y):new Point(fallbackArea.Right-catSize.Width-48,fallbackArea.Bottom-catSize.Height-32);
+        }
         public static Rect BubbleBounds(Rect pet,Size bubble,Rect area) {
             double scale=pet.Width/192;
             double left=pet.Left+pet.Width/2+4*scale,top=pet.Top-bubble.Height+46*scale;

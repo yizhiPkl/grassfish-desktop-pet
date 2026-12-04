@@ -1,0 +1,46 @@
+{
+  "SchemaVersion": 1,
+  "Width": 240,
+  "Height": 208,
+  "OriginX": -44,
+  "OriginY": 0,
+  "FrameDurationMs": 100,
+  "CalmFolder": "idle-calm",
+  "CalmFrames": 32,
+  "BlinkFiles": [
+    "blink/blink-1.png",
+    "blink/blink-2.png",
+    "blink/blink-3.png"
+  ],
+  "Startup": {
+    "Folder": "startup-stretch",
+    "Frames": 30,
+    "Width": 388,
+    "Height": 260,
+    "OriginX": -124,
+    "OriginY": -32,
+    "FrameDurationMs": 100
+  },
+  "Habits": [
+    {
+      "Name": "paw",
+      "Folder": "habit-paw",
+      "Frames": 28
+    },
+    {
+      "Name": "chest",
+      "Folder": "habit-chest",
+      "Frames": 28
+    },
+    {
+      "Name": "yawn",
+      "Folder": "habit-yawn",
+      "Frames": 28
+    },
+    {
+      "Name": "ear-tilt",
+      "Folder": "habit-ear-tilt",
+      "Frames": 24
+    }
+  ]
+}

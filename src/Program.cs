@@ -34,7 +34,7 @@ namespace DesktopKitten {
         readonly EventWaitHandle reopen;
         readonly string renderDirectory,qaCommand;
         DateTime lastCommand=DateTime.MinValue;
-        string lastTaskHealth;
+        string lastTaskHealth,lastBalloonKey;
         bool quitting;
         int age;
         readonly Stopwatch performance=Stopwatch.StartNew();
@@ -57,12 +57,13 @@ namespace DesktopKitten {
                 Status=snapshot;Pet.UpdateStatus();if(Pet.IsVisible)Bubble.Refresh();RefreshPanel();
             }));
             tray=new Forms.NotifyIcon {Icon=new System.Drawing.Icon(Path.Combine(root,"assets/cat.ico")),Text="草鱼 · 温柔的小猫伙伴",Visible=!HeadlessQa};
-            var menu=new Forms.ContextMenuStrip();AddMenu(menu,"打开猫咪小管家",OpenPanel);AddMenu(menu,"显示小猫",()=>ShowPet(true));AddMenu(menu,"隐藏小猫",HidePet);
+            tray.BalloonTipClicked+=(s,e)=>Dispatcher.BeginInvoke(new Action(OpenToday));
+            var menu=new Forms.ContextMenuStrip();AddMenu(menu,"打开猫咪小管家",OpenPanel);AddMenu(menu,"显示小猫",()=>ShowPet(false));AddMenu(menu,"隐藏小猫",HidePet);
             menu.Items.Add(new Forms.ToolStripSeparator());tray.ContextMenuStrip=menu;tray.DoubleClick+=(s,e)=>OpenPanel();
             AddMenu(menu,"草鱼的任务通知",OpenTasks);
             AddMenu(menu,"今日小事",OpenToday);
             var quietMenu=new Forms.ToolStripMenuItem("免打扰");AddMenuTo(quietMenu,"安静30分钟",()=>SetQuietMinutes(30));AddMenuTo(quietMenu,"安静1小时",()=>SetQuietMinutes(60));AddMenuTo(quietMenu,"恢复提醒",ResumeReminders);AddMenuTo(quietMenu,"设置安静时段",OpenToday);menu.Items.Add(quietMenu);
-            menu.Items.Add(new Forms.ToolStripSeparator());AddMenu(menu,"退出桌面小猫",Quit);
+            menu.Items.Add(new Forms.ToolStripSeparator());AddMenu(menu,"退出桌面小猫",TryQuit);
             seconds=new DispatcherTimer(DispatcherPriority.Background) {Interval=TimeSpan.FromSeconds(1)};seconds.Tick+=Tick;
             Startup+=(s,e)=>{
                 if(args.Contains("--popup-ui-test")){int index=Array.IndexOf(args,"--popup-ui-test");Dispatcher.BeginInvoke(new Action(async()=>{try{await PopupPreferencesUiTests.Run(this,args[index+1]);}finally{Quit();}}));return;}
@@ -82,7 +83,7 @@ namespace DesktopKitten {
         void Tick(object sender,EventArgs e) {
             age++;if(reopen.WaitOne(0))OpenPanel();
             if(!Qa&&(age==30||age%3600==0))CheckUpdates(false);
-            if(Scheduler.Tick(DateTime.Now,DateTime.UtcNow)){Persist();if(Config.ShowReminderPopup&&Scheduler.Current(DateTime.Now,DateTime.UtcNow)!=null)ShowPet(false);Bubble.Refresh();}
+            if(Scheduler.Tick(DateTime.Now,DateTime.UtcNow)){Persist();if(Pet.IsVisible)Bubble.Refresh();else NotifyHiddenReminder();UpdateTrayTip();}
             if(panel!=null&&panel.IsVisible)panel.RefreshStatus();
             if(today!=null&&today.IsVisible)today.Refresh();
             if(Badge.IsVisible||Bubble.IsVisible)PositionBubble();
@@ -121,7 +122,7 @@ namespace DesktopKitten {
         void RefreshPanel(){if(panel!=null)panel.RefreshStatus();if(today!=null)today.Refresh();}
         public void OpenToday(){if(today==null){today=new TodayWindow(this);today.Closed+=(s,e)=>today=null;}today.Refresh(true);if(!HeadlessQa){today.Show();today.Activate();}}
         public void OpenSchedule(string id){OpenPanel();Panel.OpenScheduleEditor(id);}
-        public void LocalRemindersChanged(){Persist();if(Config.ShowReminderPopup&&Scheduler.Current(DateTime.Now,DateTime.UtcNow)!=null)ShowPet(false);Bubble.Refresh();RefreshPanel();}
+        public void LocalRemindersChanged(){Persist();if(Pet.IsVisible)Bubble.Refresh();RefreshPanel();UpdateTrayTip();}
         public void SetPopupPreferences(bool completion,bool tasks,bool reminders){
             bool oldCompletion=Config.ShowCompletionPopup,oldTasks=Config.ShowTaskPopup,oldReminders=Config.ShowReminderPopup;
             Config.ShowCompletionPopup=completion;Config.ShowTaskPopup=tasks;Config.ShowReminderPopup=reminders;
@@ -140,14 +141,48 @@ namespace DesktopKitten {
         public void CloseReminderSummary(){Scheduler.CloseSummary(DateTime.UtcNow);LocalRemindersChanged();}
         public void SnoozeReminderSummary(){Scheduler.SnoozeSummary(DateTime.UtcNow);LocalRemindersChanged();}
         public void SkipReminderSummary(){Scheduler.SkipSummary(DateTime.UtcNow);LocalRemindersChanged();}
-        public void ShowPet(bool locate){if(HeadlessQa)return;if(!Pet.IsVisible)Pet.Show();if(locate){var area=WindowNative.WorkArea(Pet,WindowNative.Cursor(Pet));var cat=Pet.CatBounds;Pet.PlaceCat(area.Right-cat.Width-48,area.Bottom-cat.Height-32);WindowNative.Clamp(Pet);Config.X=Pet.CatBounds.Left;Config.Y=Pet.CatBounds.Top;Persist();}Bubble.Refresh();Badge.Refresh();}
-        public void HidePet(){Pet.Hide();Bubble.Hide();Badge.ReleaseImmediately();Badge.Hide();}
+        void UpdateTrayTip(){
+            if(HeadlessQa)return;
+            int ready=Scheduler.ReadyReminders(DateTime.Now,DateTime.UtcNow).Count;
+            string text=ready>0?"草鱼 · 有 "+ready+" 件小事等你":"草鱼 · 温柔的小猫伙伴";
+            if(text.Length>63)text=text.Substring(0,63);
+            if(tray.Text!=text)tray.Text=text;
+        }
+        void NotifyHiddenReminder(){
+            if(HeadlessQa||Qa||!Config.ShowReminderPopup)return;
+            var notice=NoticePresentation.Select(Scheduler,Completion,DateTime.Now,DateTime.UtcNow,Config);
+            string key=notice.Kind==NoticeKind.Summary?"summary:"+Scheduler.SummaryItems(DateTime.UtcNow).Count:notice.Reminder!=null?notice.Reminder.Key:null;
+            if(key==null||key==lastBalloonKey)return;
+            lastBalloonKey=key;
+            string tipTitle=notice.Kind==NoticeKind.Summary?"安静时间结束啦":notice.Reminder.Title;
+            string tipBody=notice.Kind==NoticeKind.Summary?"有 "+Scheduler.SummaryItems(DateTime.UtcNow).Count+" 件小事等你处理，点“今日小事”即可查看。":notice.Reminder.Message;
+            if(string.IsNullOrWhiteSpace(tipBody))tipBody="到时间啦，点击查看今日小事。";
+            tray.ShowBalloonTip(4000,tipTitle,tipBody,Forms.ToolTipIcon.None);
+        }
+        public void ShowPet(bool locate){if(HeadlessQa)return;if(!Pet.IsVisible)Pet.Show();lastBalloonKey=null;if(locate){var area=WindowNative.WorkArea(Pet,WindowNative.Cursor(Pet));var cat=Pet.CatBounds;Pet.PlaceCat(area.Right-cat.Width-48,area.Bottom-cat.Height-32);WindowNative.Clamp(Pet);Config.X=Pet.CatBounds.Left;Config.Y=Pet.CatBounds.Top;Config.HasPosition=true;Persist();}Bubble.Refresh();Badge.Refresh();RefreshPanel();UpdateTrayTip();}
+        public void HidePet(){Pet.Hide();Bubble.Hide();Badge.ReleaseImmediately();Badge.Hide();RefreshPanel();}
         public void PositionBubble(){if(Badge!=null&&Badge.IsVisible)Badge.Position();if(Bubble!=null&&Bubble.IsVisible)Bubble.Position(Pet);}
-        public void OpenTasks(){if(!Pet.IsVisible)ShowPet(false);Badge.Expand();Codex.Refresh();}
+        public void OpenTasks(){
+            if(!Qa){
+                if(!Config.MonitorCodex){ShowTaskUnavailableNotice("尚未开启「连接本机 Codex，显示任务数量」。请在「草鱼设置 → 工作与互动」中勾选后再试。");return;}
+                if(!Codex.Current.Connected&&!Codex.Current.DesktopRunning&&!CodexWindowActivation.IsRunning()){ShowTaskUnavailableNotice("未检测到正在运行的 Codex 桌面软件。请先打开 Codex 并至少有一个本地对话，再点击任务通知。");return;}
+            }
+            if(!Pet.IsVisible)ShowPet(false);Badge.Expand();Codex.Refresh();
+        }
+        void ShowTaskUnavailableNotice(string message){
+            if(panel!=null&&panel.IsVisible)panel.ShowStatusNotice(message);
+            if(!HeadlessQa)MessageBox.Show(message,"草鱼的任务通知",MessageBoxButton.OK,MessageBoxImage.Information);
+        }
         public void Preview(string kind){Scheduler.AddPreview(kind);Persist();ShowPet(false);Bubble.Refresh();RefreshPanel();}
         public void DismissCompletion(){if(!Completion.Active||!Completion.PromptReady)return;Pet.BeginCompletionReturn();Completion.Dismiss();Pet.UpdateStatus();Bubble.Refresh();RefreshPanel();}
         public void DismissReminder(){var notice=NoticePresentation.Select(Scheduler,Completion,DateTime.Now,DateTime.UtcNow,Config);if(notice.Kind==NoticeKind.Completion)DismissCompletion();else if(notice.Kind==NoticeKind.Reminder)ResolveReminder(notice.Reminder.Key,"skipped");else if(notice.Kind==NoticeKind.Summary)SkipReminderSummary();}
         public void PreviewCompletion(){if(Art.Complete==null||Status.State=="running"||Status.State=="waiting")return;Completion.Preview(Pet.AnimationTime);Pet.UpdateStatus();ShowPet(false);Bubble.Refresh();}
+        public void TryQuit(){
+            if(!Qa&&!HeadlessQa&&panel!=null&&panel.IsVisible&&panel.HasUnsavedLocalEdits){
+                if(MessageBox.Show(panel,"草鱼的小窝里还有没保存的修改，确定不保存直接退出吗？","让草鱼休息",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){panel.Activate();return;}
+            }
+            Quit();
+        }
         public void Quit(){if(quitting)return;quitting=true;Persist();Updates.Dispose();seconds.Stop();if(updateWindow!=null)updateWindow.Close();if(today!=null)today.Close();if(panel!=null)panel.CloseForExit();Badge.Close();Bubble.Close();Pet.Close();Shutdown();}
         void RenderPreviews(){
             UiFixture();

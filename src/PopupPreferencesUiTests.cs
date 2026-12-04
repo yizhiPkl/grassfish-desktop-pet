@@ -27,8 +27,53 @@ namespace DesktopKitten {
             canvas.Child=null;panel.Content=root;
         }
         static ScrollViewer FindScroll(DependencyObject root){if(root is ScrollViewer)return (ScrollViewer)root;for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){var found=FindScroll(VisualTreeHelper.GetChild(root,i));if(found!=null)return found;}return null;}
+        static async Task RenderBadgeSheet(KittenApp app,string output){
+            var scenarios=new[]{
+                new{Title="0 任务 · 空闲扁透明晶",Tasks=new List<CodexTask>()},
+                new{Title="1 任务 · 进行中绿弧圆",Tasks=new List<CodexTask>{new CodexTask{Id="b1",HostId="local",Kind="codex",Title="进行中",Status="active",TurnKey="t1",ActivityBody="正在思考",Updated=1}}},
+                new{Title="2 任务 · 需关注琥珀圆",Tasks=new List<CodexTask>{new CodexTask{Id="b2",HostId="local",Kind="codex",Title="需关注",Status="needsAttention",TurnKey="t2",Updated=2},new CodexTask{Id="b3",HostId="local",Kind="codex",Title="已完成",Status="idle",Unread=true,TurnKey="t3",Updated=1}}},
+                new{Title="1 任务 · 出错珊瑚圆",Tasks=new List<CodexTask>{new CodexTask{Id="b4",HostId="local",Kind="codex",Title="异常",Status="systemError",Unread=true,TurnKey="t4",Updated=1}}},
+                new{Title="10 任务 · 圆形双位数",Tasks=Enumerable.Range(1,10).Select(n=>new CodexTask{Id="bm"+n,HostId="local",Kind="codex",Title="任务"+n,Status="active",TurnKey="tm"+n,Updated=n}).ToList()}
+            };
+            bool oldMonitor=app.Config.MonitorCodex,oldTaskPopup=app.Config.ShowTaskPopup;var oldSnap=app.Codex.Current;
+            app.Config.MonitorCodex=true;app.Config.ShowTaskPopup=true;
+            var shots=new List<BitmapSource>();
+            for(int i=0;i<scenarios.Length;i++){
+                app.Codex.Current=new CodexTasksSnapshot{Connected=true,DesktopRunning=true,Detail="QA",Tasks=scenarios[i].Tasks};
+                app.Badge.Refresh();app.Badge.Position();
+                string p=Path.Combine(output,"badge-state-"+i+".png");
+                await app.Badge.Capture(p);
+                var img=new BitmapImage();img.BeginInit();img.UriSource=new Uri(p);img.CacheOption=BitmapCacheOption.OnLoad;img.EndInit();shots.Add(img);
+            }
+            var v=new DrawingVisual();using(var d=v.RenderOpen()){
+                d.DrawRectangle(new SolidColorBrush(Color.FromRgb(246,248,250)),null,new Rect(0,0,760,130));
+                d.DrawRectangle(new LinearGradientBrush(Color.FromRgb(216,204,178),Color.FromRgb(142,162,138),35),null,new Rect(0,130,760,120));
+                d.DrawRectangle(new SolidColorBrush(Color.FromRgb(22,27,34)),null,new Rect(0,250,760,130));
+                // Draw subtle lines behind all badges so real glass transparency is immediately visible!
+                for(int r=0;r<16;r++){
+                    double ly=38+r*22;
+                    var lineBrush=ly<130?new SolidColorBrush(Color.FromArgb(40,60,80,100)):ly<250?new SolidColorBrush(Color.FromArgb(50,255,255,255)):new SolidColorBrush(Color.FromArgb(45,110,145,180));
+                    d.DrawLine(new Pen(lineBrush,1.2),new Point(16,ly),new Point(744,ly));
+                }
+                for(int i=0;i<scenarios.Length;i++){
+                    double cx=30+i*146;var s=shots[i];
+                    var t1=new FormattedText(scenarios[i].Title,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Microsoft YaHei UI"),11,Brushes.DimGray,1);
+                    d.DrawText(t1,new Point(cx,14));
+                    d.DrawImage(s,new Rect(cx,50,s.PixelWidth,s.PixelHeight));
+                    d.DrawImage(s,new Rect(cx,168,s.PixelWidth,s.PixelHeight));
+                    d.DrawImage(s,new Rect(cx,292,s.PixelWidth,s.PixelHeight));
+                }
+            }
+            var rt=new RenderTargetBitmap(760,380,96,96,PixelFormats.Pbgra32);rt.Render(v);
+            var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(rt));using(var fs=File.Create(Path.Combine(output,"badge-states-sheet.png")))enc.Save(fs);
+            app.Config.MonitorCodex=oldMonitor;app.Config.ShowTaskPopup=oldTaskPopup;app.Codex.Current=oldSnap;app.Badge.Refresh();
+        }
         static void CapturePet(KittenApp app,string directory,int frame,string label,bool pointer){
-            var bitmap=app.Pet.QaDisplayedFrame;bool extended=app.Pet.ActiveState=="complete"||app.Pet.ActiveState=="complete-return";int ox=extended?app.Art.Complete.OriginX:0,oy=extended?app.Art.Complete.OriginY:0;
+            var bitmap=app.Pet.QaDisplayedFrame;int ox=0,oy=0;
+            if(app.Art.Complete!=null&&bitmap.PixelWidth==app.Art.Complete.Width&&bitmap.PixelHeight==app.Art.Complete.Height){ox=app.Art.Complete.OriginX;oy=app.Art.Complete.OriginY;}
+            else if(app.Art.Walk!=null&&bitmap.PixelWidth==app.Art.Walk.Width&&bitmap.PixelHeight==app.Art.Walk.Height){ox=app.Art.Walk.OriginX;oy=app.Art.Walk.OriginY;}
+            else if(app.Art.Idle!=null&&bitmap.PixelWidth==app.Art.Idle.Width&&bitmap.PixelHeight==app.Art.Idle.Height){ox=app.Art.Idle.OriginX;oy=app.Art.Idle.OriginY;}
+            else if(app.Art.Idle!=null&&app.Art.Idle.Startup!=null&&bitmap.PixelWidth==app.Art.Idle.Startup.Width&&bitmap.PixelHeight==app.Art.Idle.Startup.Height){ox=app.Art.Idle.Startup.OriginX;oy=app.Art.Idle.Startup.OriginY;}
             var visual=new DrawingVisual();using(var d=visual.RenderOpen()){
                 d.DrawRectangle(new SolidColorBrush(Color.FromRgb(248,250,242)),null,new Rect(0,0,640,360));
                 var text=new FormattedText(label,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface("Microsoft YaHei UI"),17,GrassFishUi.Ink,1);d.DrawText(text,new Point(22,18));
@@ -91,14 +136,16 @@ namespace DesktopKitten {
                 for(int i=0;i<25;i++){app.Pet.QaRender();CapturePet(app,dragFrames,i,"关闭完成弹窗：仍摇尾巴提醒",false);await Task.Delay(50);}
                 app.Pet.QaBeginPress(new Point(400,400));app.Pet.QaMovePointer(new Point(409,400));app.Pet.QaRender();check(!app.Completion.Active&&app.Pet.ActiveState=="running-right","true drag acknowledges once and gives the existing walking animation ownership");
                 for(int i=25;i<40;i++){app.Pet.QaMovePointer(new Point(409+(i-25)*2,400));app.Pet.QaRender();CapturePet(app,dragFrames,i,"拖动草鱼：沿用原来的行走动作",true);await Task.Delay(50);}
-                app.Pet.QaEndPress();app.Pet.QaRender();check(!app.Completion.Active&&app.Pet.ActiveState=="idle","releasing a real drag returns to idle instead of restarting completion");
-                for(int i=40;i<65;i++){app.Pet.QaRender();CapturePet(app,dragFrames,i,"松开后待机，不再重复这次提醒",false);await Task.Delay(50);}
+                app.Pet.QaEndPress();app.Pet.QaRender();check(!app.Completion.Active&&app.Pet.ActiveState=="walk-return","releasing a real drag starts sit-back walk recovery instead of restarting completion");
+                for(int i=40;i<72;i++){app.Pet.QaRender();CapturePet(app,dragFrames,i,"松开后自然坐回待机，不再重复这次提醒",false);await Task.Delay(50);}
+                check(!app.Completion.Active&&app.Pet.ActiveState=="idle","walk sit-back recovery settles into idle cleanly");
                 completion.IsChecked=true;Preview(app,app.Art.Complete.EntryDurationMs+1200);app.Pet.QaCompletionPointer(new Point(-20,-20));app.Pet.QaRender();app.Pet.QaCompletionPointer(OpaquePoint(app));app.Pet.QaRender();await Task.Delay(400);app.Pet.QaRender();check(app.Completion.Active,"enabled completion popup retains explicit acknowledgement even beyond hover delay");
                 completion.IsChecked=false;app.Pet.QaCompletionPointer(new Point(-20,-20));app.Pet.QaRender();app.Pet.QaCompletionPointer(OpaquePoint(app));app.Pet.QaRender();await Task.Delay(100);app.Pet.QaCompletionPointer(new Point(-20,-20));app.Pet.QaRender();await Task.Delay(400);app.Pet.QaRender();check(app.Completion.Active,"leaving before 300ms cancels hover acknowledgement");
                 app.Pet.QaCompletionPointer(OpaquePoint(app));app.Pet.QaRender();await WaitForHover(app);check(app.Pet.ActiveState=="complete-return","a fresh 300ms dwell re-arms recovery after a cancelled hover");app.Status=new Snapshot{State="running",Connected=true};app.Pet.UpdateStatus();app.Pet.QaRender();check(app.Pet.ActiveState=="running","new task immediately preempts hover recovery");
                 app.Status=new Snapshot{State="idle",Connected=true};app.Pet.UpdateStatus();app.Pet.QaCompletionPointer(new Point(-20,-20));Preview(app,app.Art.Complete.EntryDurationMs+1200);app.Pet.QaCompletionPointer(OpaquePoint(app));app.Pet.QaRender();app.Status=new Snapshot{State="running",Connected=true};app.Pet.UpdateStatus();await Task.Delay(400);app.Pet.QaRender();check(app.Pet.ActiveState=="running"&&!app.Completion.Active,"an old 300ms hover deadline cannot interrupt a new task");
                 app.Status=new Snapshot{State="idle",Connected=true};app.Pet.UpdateStatus();app.Config.Animations=false;app.Pet.QaCompletionPointer(new Point(-20,-20));Preview(app,app.Art.Complete.EntryDurationMs+1200);app.Pet.QaCompletionPointer(OpaquePoint(app));app.Pet.QaRender();await WaitForHover(app);app.Pet.QaRender();check(!app.Completion.Active&&app.Pet.ActiveState=="idle","reduced motion waits 300ms hover but skips animated recovery");
                 panel.Reload();panel.SelectTab(2);CapturePanel(panel,Path.Combine(output,"popup-settings.png"));
+                await RenderBadgeSheet(app,output);
                 check(!app.Pet.IsVisible&&!panel.IsVisible&&!app.Badge.IsVisible&&!app.Bubble.IsVisible&&!app.Badge.WebViewAllocated&&app.Badge.QaSendAttempts==0,"all verification stays headless, sends no real messages, starts no task browser and never modifies installed app");
             }catch(Exception e){failure=e;}
             File.WriteAllText(Path.Combine(output,"popup-ui-qa.json"),new JavaScriptSerializer().Serialize(new{ok=failure==null,checks,error=failure==null?null:failure.ToString(),headless=true,liveMessagesSent=0,realCodexConnectionStarted=false,installedVersionModified=false}));

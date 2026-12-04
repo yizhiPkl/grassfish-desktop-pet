@@ -158,7 +158,10 @@ namespace DesktopKitten {
             ledger.Apply(new CodexTasksSnapshot{Connected=true});check(ledger.Items.Count==0,"removed chat removed from notifications");
             var doc=new JavaScriptSerializer().DeserializeObject("{\"turns\":[{\"id\":\"latest\",\"items\":[{\"type\":\"commandExecution\",\"status\":\"completed\"}]}]}");t.Status="active";check(NativeActivityLedger.ActivityBody(doc,t)=="已运行命令"&&t.TurnKey=="latest","latest actual activity label and turn identity");
             foreach(var area in new[]{new Rect(0,0,1920,1040),new Rect(-1280,-100,1280,720),new Rect(0,0,1024,600)})foreach(var size in new[]{new Size(96,104),new Size(192,208),new Size(272,248)})for(int x=0;x<=6;x++)for(int y=0;y<=6;y++)foreach(var height in new[]{56.0,112.0,220.0,420.0}){
-                var cat=new Rect(area.Left+(area.Width-size.Width)*x/6,area.Top+(area.Height-size.Height)*y/6,size.Width,size.Height);var p=NativeTaskPlacement.Place(cat,area,true,height);check(area.Contains(p.Badge)&&area.Contains(p.Tray),"native badge and task tray stay in work area");check(!cat.IntersectsWith(p.Tray),"native task tray avoids cat artwork");
+                var cat=new Rect(area.Left+(area.Width-size.Width)*x/6,area.Top+(area.Height-size.Height)*y/6,size.Width,size.Height);
+                var p=NativeTaskPlacement.Place(cat,area,true,height);check(area.Contains(p.Badge)&&area.Contains(p.Tray),"native badge and task tray stay in work area");check(!cat.IntersectsWith(p.Tray),"native task tray avoids cat artwork");
+                var pIdle=NativeTaskPlacement.Place(cat,area,false,height,34,14);var pActive=NativeTaskPlacement.Place(cat,area,true,height,30,30);
+                check(area.Contains(pIdle.Badge)&&pIdle.Badge.Width==34&&pIdle.Badge.Height==14&&area.Contains(pActive.Badge)&&pActive.Badge.Width==30&&pActive.Badge.Height==30&&area.Contains(pActive.Tray)&&!cat.IntersectsWith(pActive.Tray),"glass orb and flat idle badge sizes fit cleanly across screen positions");
             }
         }
     }

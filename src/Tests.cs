@@ -44,6 +44,14 @@ namespace DesktopKitten {
             }
             check(Motion.Direction(25,0,-1,320,38*.5)==8,"small cat scaled gaze deadzone");
             check(Motion.Direction(25,0,-1,320)==-1,"large gaze deadzone unchanged");
+            var defPos=PetSizing.InitialPosition(new Settings(),new System.Windows.Rect(0,0,1920,1040),new System.Windows.Size(96,104));
+            check(defPos.X==1920-96-48&&defPos.Y==1040-104-32,"unset position uses bottom-right");
+            var leftMonitor=PetSizing.InitialPosition(new Settings{X=-800,Y=-120},new System.Windows.Rect(0,0,1920,1040),new System.Windows.Size(96,104));
+            check(leftMonitor.X==-800&&leftMonitor.Y==-120,"negative secondary monitor coordinates survive upgrade without reset");
+            var explicitSentinel=PetSizing.InitialPosition(new Settings{X=-1,Y=-1,HasPosition=true},new System.Windows.Rect(0,0,1920,1040),new System.Windows.Size(96,104));
+            check(explicitSentinel.X==-1&&explicitSentinel.Y==-1,"explicitly saved position preserves (-1,-1)");
+            var invalidPos=PetSizing.InitialPosition(new Settings{X=double.NaN,Y=0,HasPosition=true},new System.Windows.Rect(0,0,1920,1040),new System.Windows.Size(96,104));
+            check(invalidPos.X==1920-96-48,"NaN position falls back safely");
             check(CuteUi.Create()["SizeChoice"] is System.Windows.Style,"size selector style parses");groups.Add("three size presets and scale-aware geometry");
             var panelLayout=(System.Windows.Controls.Grid)System.Windows.Markup.XamlReader.Parse(PanelWindow.Layout);
             check(panelLayout.FindName("SizeSmall") is System.Windows.Controls.RadioButton&&panelLayout.FindName("SizeMedium") is System.Windows.Controls.RadioButton&&panelLayout.FindName("SizeLarge") is System.Windows.Controls.RadioButton,"standalone control panel XAML parses with all three presets");
@@ -58,7 +66,10 @@ namespace DesktopKitten {
             scheduler.Tick(local.AddMinutes(20),utc.AddMinutes(20));check(cfg.Pending.Count==3,"interval no duplicate");
             scheduler.Dismiss();check(cfg.Pending.Count==2,"dismiss one only");scheduler.AddPreview("meal");check(cfg.Pending.Count==3,"preview queues");
             var sleep=new Settings{WaterIntervalEnabled=false,MealTimes="11:30, 18:30"};var resumed=new Scheduler(sleep,local,utc);resumed.Tick(local.AddHours(8),utc.AddHours(8));check(sleep.Pending.Count==2,"sleep catches today");
-            var rollback=new Settings{WaterIntervalEnabled=false,MealTimes="11:30"};var backwards=new Scheduler(rollback,local,utc);backwards.Tick(local.AddSeconds(6),utc.AddSeconds(6));backwards.Tick(local.AddMinutes(-10),utc.AddMinutes(-10));backwards.Tick(local.AddSeconds(6),utc.AddSeconds(6));check(rollback.Pending.Count==1,"clock rollback dedupe");groups.Add("reminder schedule and persistent queue");
+            var rollback=new Settings{WaterIntervalEnabled=false,MealTimes="11:30"};var backwards=new Scheduler(rollback,local,utc);backwards.Tick(local.AddSeconds(6),utc.AddSeconds(6));backwards.Tick(local.AddMinutes(-10),utc.AddMinutes(-10));backwards.Tick(local.AddSeconds(6),utc.AddSeconds(6));check(rollback.Pending.Count==1,"clock rollback dedupe");
+            var nextCfg=new Settings{WaterIntervalEnabled=false,MealEnabled=true,MealTimes="18:30"};var nextScheduler=new Scheduler(nextCfg,local,utc);
+            check(nextScheduler.NextReminderText(local,utc)=="下次提醒 18:30 · 该吃饭了喵","next reminder summary includes fixed meal when interval water is off");
+            nextCfg.MealEnabled=false;check(nextScheduler.NextReminderText(local,utc)=="暂未开启定时提醒","disabled schedule summary is clear");groups.Add("reminder schedule and persistent queue");
             string folder=Path.Combine(Path.GetTempPath(),"kitten-test-"+Guid.NewGuid());Directory.CreateDirectory(folder);
             try {
                 cfg.PetSize="medium";var store=new Store(folder);store.Save(cfg);var loaded=store.Load();check(loaded.Pending.Count==3&&loaded.WaterMinutes==20,"settings roundtrip");check(loaded.PetSize=="medium","size choice persists");store.Save(loaded);check(File.Exists(store.FilePath+".bak"),"atomic backup");
@@ -124,6 +135,38 @@ namespace DesktopKitten {
             DistributionTests.Run(check);groups.Add("clean-user Codex profile discovery, package identity, component integrity and pet menu activation lifecycle");
             CodexCompatibilityTests.Run(check);groups.Add("capability-based endpoint discovery, bounded candidates, version-independent verified cache, legacy migration, corruption rejection and unknown-build fallback");
             NativeOverlayTests.Run(check);groups.Add("official notification lifecycle, activity summaries and multi-screen task overlay geometry");
+            var idle=art.Idle;check(idle!=null&&idle.CalmFrames==32&&idle.Habits.Length==4,"calm idle and four cat habit clips loaded");
+            check(idle.Startup!=null&&idle.Startup.Frames==30,"startup stretch animation loaded");
+            var sf0=art.StartupFrame(0);var sLast=art.StartupFrame(idle.Startup.Frames-1);
+            var sf0Crop=new CroppedBitmap(sf0,new System.Windows.Int32Rect(-idle.Startup.OriginX,-idle.Startup.OriginY,192,208));
+            var sLastCrop=new CroppedBitmap(sLast,new System.Windows.Int32Rect(-idle.Startup.OriginX,-idle.Startup.OriginY,192,208));
+            check(Pixels(sf0Crop).SequenceEqual(Pixels(art.Frame(0,0,0)))&&Pixels(sLastCrop).SequenceEqual(Pixels(art.Frame(0,0,0))),"startup stretch start and end frames align pixel-identical to base idle");
+            var walk=art.Walk;check(walk!=null&&walk.Right.LoopFrames==14&&walk.Left.LoopFrames==14,"symmetric walk animations loaded");
+            var wr0=art.WalkFrame(new WalkPose{Direction="right",Phase="entry",Folder=walk.Right.EntryFolder,FrameIndex=0});
+            var wrEnd=art.WalkFrame(new WalkPose{Direction="right",Phase="exit",Folder=walk.Right.ExitFolder,FrameIndex=walk.Right.ExitFrames-1});
+            var wl0=art.WalkFrame(new WalkPose{Direction="left",Phase="entry",Folder=walk.Left.EntryFolder,FrameIndex=0});
+            var wlEnd=art.WalkFrame(new WalkPose{Direction="left",Phase="exit",Folder=walk.Left.ExitFolder,FrameIndex=walk.Left.ExitFrames-1});
+            var wRect=new System.Windows.Int32Rect(-walk.OriginX,-walk.OriginY,192,208);
+            check(Pixels(new CroppedBitmap(wr0,wRect)).SequenceEqual(Pixels(art.Frame(0,0,0)))&&Pixels(new CroppedBitmap(wrEnd,wRect)).SequenceEqual(Pixels(art.Frame(0,0,0))),"right walk entry/exit endpoints align pixel-identical to base idle");
+            check(Pixels(new CroppedBitmap(wl0,wRect)).SequenceEqual(Pixels(art.Frame(0,0,0)))&&Pixels(new CroppedBitmap(wlEnd,wRect)).SequenceEqual(Pixels(art.Frame(0,0,0))),"left walk entry/exit endpoints align pixel-identical to base idle");
+            var wp=new WalkPlayer(walk);wp.BeginWalk("right",0);
+            check(wp.Sample(0,true).Phase=="entry"&&wp.Sample(walk.Right.EntryFrames*walk.TransitionDurationMs+10,true).Phase=="loop","walk transitions cleanly from entry to loop");
+            wp.BeginWalk("left",walk.Right.EntryFrames*walk.TransitionDurationMs+20);
+            check(wp.Sample(walk.Right.EntryFrames*walk.TransitionDurationMs+30,true).Direction=="left","walk reverses direction cleanly while looping");
+            check(wp.BeginExit(2000,true)&&wp.Returning&&wp.Sample(2000,true).Phase=="exit","walk begins exit sit-back cleanly");
+            check(wp.Sample(2000+walk.Left.ExitFrames*walk.TransitionDurationMs+10,true)==null&&!wp.Active,"walk exit settles back to idle");
+            wp.BeginWalk("right",3000);check(wp.Sample(3000,false).Phase=="loop"&&!wp.BeginExit(3100,false)&&!wp.Active,"reduced motion skips animated walk transitions");
+            var idleF0=art.IdleFrame(new IdlePose{Folder=idle.CalmFolder,FrameIndex=0,BlinkPhase=0});
+            var idleCrop=new CroppedBitmap(idleF0,new System.Windows.Int32Rect(-idle.OriginX,-idle.OriginY,192,208));
+            check(Pixels(idleCrop).SequenceEqual(Pixels(art.Frame(0,0,0))),"calm idle frame 0 aligns pixel-identical to base idle");
+            var blinked=art.IdleFrame(new IdlePose{Folder=idle.CalmFolder,FrameIndex=0,BlinkPhase=2});
+            check(blinked.PixelWidth==idle.Width&&blinked.PixelHeight==idle.Height&&!Pixels(blinked).SequenceEqual(Pixels(idleF0)),"blink overlay composites onto calm idle canvas");
+            var sched=new IdleScheduler(idle,()=>5000,n=>0);
+            check(!sched.Sample(0,true).IsHabit&&sched.Sample(4270,true).BlinkPhase==2,"calm loop breathes and blinks");
+            var h1=sched.Sample(5000,true);var rest=sched.Sample(8000,true);var h2=sched.Sample(13000,true);
+            check(h1.IsHabit&&!rest.IsHabit&&h2.IsHabit&&h1.Folder!=h2.Folder,"habit picks avoid repeating the same habit twice in a row");
+            check(!sched.Sample(0,false).IsHabit&&sched.Sample(9999,false).FrameIndex==0,"reduced motion keeps static calm frame");
+            groups.Add("calm breathing idle, aligned blink overlay and non-repeating cat habits");
             UpdateTests.Run(check);groups.Add("signed update trust, numeric versions, daily checks, opt-out, skip, cancellation, busy gate, invalid downloads, draft guards, bounded backup and fixture-only install recovery");
             return new JavaScriptSerializer().Serialize(new{ok=true,assertions=count,groups,imagesGenerated=0,registryModified=false,kind="automated fixtures; not all real desktop interactions"});
         }

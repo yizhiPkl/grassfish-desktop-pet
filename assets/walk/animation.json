@@ -1,0 +1,25 @@
+{
+  "SchemaVersion": 1,
+  "Width": 344,
+  "Height": 244,
+  "OriginX": -104,
+  "OriginY": -28,
+  "TransitionDurationMs": 105,
+  "LoopDurationMs": 110,
+  "Right": {
+    "EntryFolder": "right-entry",
+    "EntryFrames": 10,
+    "LoopFolder": "right-loop",
+    "LoopFrames": 14,
+    "ExitFolder": "right-exit",
+    "ExitFrames": 12
+  },
+  "Left": {
+    "EntryFolder": "left-entry",
+    "EntryFrames": 11,
+    "LoopFolder": "left-loop",
+    "LoopFrames": 14,
+    "ExitFolder": "left-exit",
+    "ExitFrames": 11
+  }
+}

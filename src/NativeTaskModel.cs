@@ -54,11 +54,11 @@ namespace DesktopKitten {
     }
     public sealed class NativeTaskPose {public Rect Window,Badge,Tray;public bool TrayAbove;}
     public static class NativeTaskPlacement {
-        public static NativeTaskPose Place(Rect cat,Rect area,bool expanded,double contentHeight){
-            const double pad=12,badge=24;double width=Math.Min(360,Math.Max(120,area.Width-40)),height=Math.Min(Math.Max(56,contentHeight),Math.Max(56,area.Height-72));
-            double x=Math.Max(area.Left+12,Math.Min(cat.Left+cat.Width/2-badge/2,area.Right-12-badge));
-            double y=cat.Bottom+5;if(y+badge>area.Bottom-10)y=cat.Top-badge-8;y=Math.Max(area.Top+10,Math.Min(y,area.Bottom-badge-10));
-            var b=new Rect(x,y,badge,badge);var tray=Rect.Empty;bool above=false;
+        public static NativeTaskPose Place(Rect cat,Rect area,bool expanded,double contentHeight,double badgeWidth=24,double badgeHeight=24){
+            const double pad=12;double width=Math.Min(360,Math.Max(120,area.Width-40)),height=Math.Min(Math.Max(56,contentHeight),Math.Max(56,area.Height-72));
+            double x=Math.Max(area.Left+12,Math.Min(cat.Left+cat.Width/2-badgeWidth/2,area.Right-12-badgeWidth));
+            double y=cat.Bottom+5;if(y+badgeHeight>area.Bottom-10)y=cat.Top-badgeHeight-8;y=Math.Max(area.Top+10,Math.Min(y,area.Bottom-badgeHeight-10));
+            var b=new Rect(x,y,badgeWidth,badgeHeight);var tray=Rect.Empty;bool above=false;
             if(expanded){double tx=Math.Max(area.Left+pad,Math.Min(b.Left+b.Width/2-width/2,area.Right-pad-width));
                 double belowTop=Math.Max(b.Bottom+14,cat.Bottom+12),aboveBottom=Math.Min(b.Top-14,cat.Top-12);
                 double belowSpace=area.Bottom-pad-belowTop,aboveSpace=aboveBottom-area.Top-pad;

@@ -28,7 +28,7 @@ namespace DesktopKitten {
         public static void SaveRender(FrameworkElement element,string path){CuteUi.SaveRender(element,path);}
     }
     public sealed class BubbleWindow : Window {
-        readonly KittenApp app;readonly TextBlock title,body,counter,tag;readonly System.Windows.Shapes.Path arrow;readonly Grid root;readonly WrapPanel reminderActions,summaryActions,completionActions;string reminderKey;NoticeKind noticeKind;
+        readonly KittenApp app;readonly TextBlock title,body,counter,tag;readonly Grid counterRow;readonly Button nextReminder;readonly System.Windows.Shapes.Path arrow;readonly Grid root;readonly WrapPanel reminderActions,summaryActions,completionActions;string reminderKey,browseKey,topReminderKey;NoticeKind noticeKind;
         public BubbleWindow(KittenApp app){
             this.app=app;Title="草鱼的小纸条";Width=284;Height=174;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;AllowsTransparency=true;Background=Brushes.Transparent;Topmost=true;ShowActivated=false;ShowInTaskbar=app.Qa;Resources=GrassFishUi.Create();
             root=(Grid)XamlReader.Parse(@"<Grid xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
@@ -48,13 +48,18 @@ namespace DesktopKitten {
    <Button Name='SkipSummary' Content='这次跳过' FontSize='11' Padding='10,8' Background='#F0EEE4' Foreground='#76816E'/>
   </WrapPanel>
   <WrapPanel Name='CompletionActions' Grid.Row='3' Margin='0,0,0,4' Visibility='Collapsed'><Button Name='Dismiss' Content='知道啦' FontSize='12' Padding='14,8' ToolTip='收好这条任务完成提示'/></WrapPanel>
-  <TextBlock Name='Counter' Grid.Row='4' FontSize='10' Foreground='#97A087'/>
+  <Grid Name='CounterRow' Grid.Row='4' Visibility='Collapsed'>
+   <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
+   <TextBlock Name='Counter' FontSize='10' Foreground='#97A087' VerticalAlignment='Center'/>
+   <Button Name='NextReminder' Grid.Column='1' Content='下一条 ›' FontSize='10' Padding='8,3' Background='#EEF3E7' Foreground='#5E7A62' Visibility='Collapsed' ToolTip='翻看下一条待处理小事'/>
+  </Grid>
  </Grid></Border><Path Name='Arrow' Fill='#FFFDF7' Stroke='#DCE7D4' StrokeThickness='1'/>
 </Grid>");
-            Content=root;title=(TextBlock)root.FindName("Title");body=(TextBlock)root.FindName("Body");counter=(TextBlock)root.FindName("Counter");tag=(TextBlock)root.FindName("Tag");arrow=(System.Windows.Shapes.Path)root.FindName("Arrow");
+            Content=root;title=(TextBlock)root.FindName("Title");body=(TextBlock)root.FindName("Body");counter=(TextBlock)root.FindName("Counter");counterRow=(Grid)root.FindName("CounterRow");nextReminder=(Button)root.FindName("NextReminder");tag=(TextBlock)root.FindName("Tag");arrow=(System.Windows.Shapes.Path)root.FindName("Arrow");
             reminderActions=(WrapPanel)root.FindName("ReminderActions");
             summaryActions=(WrapPanel)root.FindName("SummaryActions");
             completionActions=(WrapPanel)root.FindName("CompletionActions");
+            nextReminder.Click+=(s,e)=>CycleReminder();
             ((Button)root.FindName("ShowSummary")).Click+=(s,e)=>app.OpenToday();((Button)root.FindName("SnoozeSummary")).Click+=(s,e)=>app.SnoozeReminderSummary();
             ((Button)root.FindName("SkipSummary")).Click+=(s,e)=>{if(noticeKind==NoticeKind.Summary)app.SkipReminderSummary();};
             ((Button)root.FindName("Dismiss")).Click+=(s,e)=>{if(noticeKind==NoticeKind.Completion)app.DismissCompletion();};
@@ -71,23 +76,39 @@ namespace DesktopKitten {
             var current=app.Scheduler.Current(DateTime.Now,DateTime.UtcNow);var important=noticeKind==NoticeKind.Reminder&&current!=null&&current.AllowDuringQuiet?current.Key:null;
             if(important!=null&&important!=raisedImportantKey)WindowNative.RaiseWithoutActivation(this);raisedImportantKey=important;
         }
+        void CycleReminder(){
+            var ready=app.Scheduler.ReadyReminders(DateTime.Now,DateTime.UtcNow);
+            if(ready.Count<=1)browseKey=null;
+            else{int index=ready.FindIndex(x=>x.Key==reminderKey);browseKey=ready[(index+1)%ready.Count].Key;}
+            if(app.Pet.IsVisible)Refresh();else PrepareContent();
+        }
         public bool PrepareContent(){
             var notice=NoticePresentation.Select(app.Scheduler,app.Completion,DateTime.Now,DateTime.UtcNow,app.Config);noticeKind=notice.Kind;reminderKey=null;
-            string nextKey=noticeKind+":"+(notice.Reminder==null?"":notice.Reminder.Key);
-            if(nextKey!=displayedNoticeKey){var menu=((Button)root.FindName("SnoozeReminder")).ContextMenu;if(menu!=null)menu.IsOpen=false;displayedNoticeKey=nextKey;}
             reminderActions.Visibility=noticeKind==NoticeKind.Reminder?Visibility.Visible:Visibility.Collapsed;
             summaryActions.Visibility=noticeKind==NoticeKind.Summary?Visibility.Visible:Visibility.Collapsed;
             completionActions.Visibility=noticeKind==NoticeKind.Completion?Visibility.Visible:Visibility.Collapsed;
-            counter.Text="";counter.Visibility=Visibility.Collapsed;
-            if(noticeKind==NoticeKind.None)return false;
+            counter.Text="";counter.Visibility=Visibility.Collapsed;counterRow.Visibility=Visibility.Collapsed;nextReminder.Visibility=Visibility.Collapsed;
+            if(noticeKind!=NoticeKind.Reminder){browseKey=null;topReminderKey=null;}
+            string nextKey=noticeKind+":"+(notice.Reminder==null?"":notice.Reminder.Key);
+            if(noticeKind==NoticeKind.None){if(nextKey!=displayedNoticeKey){var m=((Button)root.FindName("SnoozeReminder")).ContextMenu;if(m!=null)m.IsOpen=false;displayedNoticeKey=nextKey;}return false;}
             if(noticeKind==NoticeKind.Completion){title.Text="做好啦，快来验收喵";body.Text="喵喵喵";tag.Text="草鱼 · 任务完成";}
             else if(noticeKind==NoticeKind.Summary){
                 var items=app.Scheduler.SummaryItems(DateTime.UtcNow);title.Text="安静时间结束啦";tag.Text="草鱼 · 小事汇总";body.Text="有 "+items.Count+" 件小事等你："+string.Join("、",items.Take(3).Select(x=>x.Title))+(items.Count>3?"…":"。");
             }else{
-                var r=notice.Reminder;reminderKey=r.Key;title.Text=r.Kind=="water"||r.Kind=="meal"?ReminderWorkflow.Title(r.Kind):r.Title;body.Text=r.Message;
+                var ready=app.Scheduler.ReadyReminders(DateTime.Now,DateTime.UtcNow);
+                if(topReminderKey!=notice.Reminder.Key){browseKey=null;topReminderKey=notice.Reminder.Key;}
+                var r=ready.FirstOrDefault(x=>x.Key==browseKey)??notice.Reminder;
+                if(r.Key!=browseKey)browseKey=null;
+                reminderKey=r.Key;nextKey=noticeKind+":"+r.Key;
+                title.Text=r.Kind=="water"||r.Kind=="meal"?ReminderWorkflow.Title(r.Kind):r.Title;body.Text=r.Message;
                 tag.Text=r.AllowDuringQuiet?"草鱼 · 重要提醒":r.Kind=="custom"?"草鱼 · 约定的小事":r.Kind=="water"?"草鱼 · 补充一点水分":"草鱼 · 好好吃饭";
-                int waiting=app.Config.Pending.Count(x=>x.Key!=r.Key&&x.SnoozeUntilUtc<=DateTime.UtcNow);counter.Text=waiting>0?"还有 "+waiting+" 件小事待处理":"";counter.Visibility=waiting>0?Visibility.Visible:Visibility.Collapsed;
+                int waiting=Math.Max(0,ready.Count-1);
+                counter.Text=waiting>0?"还有 "+waiting+" 件小事待处理":"";
+                counter.Visibility=waiting>0?Visibility.Visible:Visibility.Collapsed;
+                counterRow.Visibility=waiting>0?Visibility.Visible:Visibility.Collapsed;
+                nextReminder.Visibility=waiting>0?Visibility.Visible:Visibility.Collapsed;
             }
+            if(nextKey!=displayedNoticeKey){var menu=((Button)root.FindName("SnoozeReminder")).ContextMenu;if(menu!=null)menu.IsOpen=false;displayedNoticeKey=nextKey;}
             return true;
         }
         public void Position(PetWindow pet){

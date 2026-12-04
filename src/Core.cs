@@ -16,6 +16,7 @@ namespace DesktopKitten {
         public string WaterTimes = "10:00, 15:00", MealTimes = "11:30, 18:30";
         public string PetSize = "small";
         public double X = -1, Y = -1;
+        public bool? HasPosition;
         public DateTime WaterNextUtc = DateTime.MinValue;
         public List<string> Fired = new List<string>();
         public List<Reminder> Pending = new List<Reminder>();
@@ -186,6 +187,15 @@ namespace DesktopKitten {
         }
         public string NextWaterText(DateTime utc) {
             return settings.WaterIntervalEnabled ? "下次间隔提醒约 " + settings.WaterNextUtc.ToLocalTime().ToString("HH:mm") : "间隔提醒已关闭";
+        }
+        public string NextReminderText(DateTime local, DateTime utc) {
+            var next = Today(local, utc).Where(x => x.Upcoming).OrderBy(x => x.Reminder.Due).FirstOrDefault();
+            if (next != null) {
+                string prefix = QuietPolicy.IsQuiet(settings, local, utc) && !next.Reminder.AllowDuringQuiet ? "下次提醒（免打扰中）" : "下次提醒 ";
+                return prefix + next.Reminder.Due.ToString("HH:mm") + " · " + next.Reminder.Title;
+            }
+            bool anyEnabled = settings.WaterIntervalEnabled || settings.WaterTimesEnabled || settings.MealEnabled || settings.CustomSchedules.Any(r => r != null && r.Enabled && !r.Completed);
+            return anyEnabled ? "今天暂无更多定时提醒" : "暂未开启定时提醒";
         }
     }
     public static class Motion {

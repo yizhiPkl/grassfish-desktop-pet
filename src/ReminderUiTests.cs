@@ -22,7 +22,7 @@ namespace DesktopKitten {
                 check(!menuLabels.Any(label=>label.Contains("预览")),"cat right-click menu contains no reminder/completion previews");
                 check(!app.TrayMenuLabels.Any(label=>label.Contains("预览")),"system tray menu also contains no water, meal or completion previews");
                 check(app.TrayMenuLabels.Last()=="退出桌面小猫","system tray exit command is the final menu option");
-                check(menuLabels.Contains("今日小事")&&!app.Pet.ContextMenu.StaysOpen,"right-click menu preserves normal commands with outside dismissal enabled");
+                check(menuLabels.Contains("今日小事")&&menuLabels.Contains("草鱼的任务通知")&&menuLabels.Contains("安静1小时")&&!app.Pet.ContextMenu.StaysOpen,"right-click menu preserves normal commands with outside dismissal enabled");
                 var cfg=app.Config;cfg.ShowCompletionPopup=cfg.ShowTaskPopup=cfg.ShowReminderPopup=true;cfg.Pending.Clear();cfg.ReminderHistory.Clear();cfg.Fired.Clear();cfg.CustomSchedules.Clear();cfg.WaterIntervalEnabled=false;cfg.WaterTimesEnabled=false;cfg.MealEnabled=false;cfg.QuietUntilUtc=DateTime.MinValue;cfg.QuietBypassUntilUtc=DateTime.MinValue;cfg.QuietDailyEnabled=false;cfg.MonitorCodex=false;
                 var bubble=(FrameworkElement)app.Bubble.Content;
                 cfg.Pending.Add(new Reminder{Key="qa-water",Kind="water",Title=ReminderWorkflow.Title("water"),Message="陪小猫喝口水吧，慢慢来就好。",Due=DateTime.Now});
@@ -65,6 +65,7 @@ namespace DesktopKitten {
                 Find<CheckBox>(panel.Root,"AutoUpdates").IsChecked=false;check(!app.Updates.Automatic,"automatic update checks can be disabled through the real checkbox");
                 panel.Reload();check(!panel.HasUnsavedLocalEdits,"saved control panel does not falsely block update");Find<TextBox>(panel.Root,"Minutes").Text="47";
                 check(panel.HasUnsavedLocalEdits,"real control panel unsaved edit is detected for updater");panel.Reload();
+                check(Convert.ToString(Find<Button>(panel.Root,"HideCat").Content)=="显示小猫","hidden pet updates toggle button label");
                 using(var rsa=new RSACryptoServiceProvider(2048)){rsa.PersistKeyInCsp=false;var feed=new FixtureUpdateFeed{Payload=new byte[4096]};feed.Offer=UpdateTests.FixtureOffer(rsa,feed.Payload);
                     using(var updates=new UpdateManager(Path.Combine(output,"update-ui-fixture"),true,a=>a(),feed)){
                         updates.Check(true).GetAwaiter().GetResult();int requests=0;var update=new UpdateWindow(updates,()=>{requests++;return Task.FromResult(true);},app.Art.Portrait);
@@ -104,7 +105,7 @@ namespace DesktopKitten {
                 app.SnoozeReminder("priority-important",10);check(app.Bubble.PrepareContent()&&Find<TextBlock>(bubble,"Title").Text=="普通日程","explicit snooze is respected even for the highest priority");
                 app.ResolveReminder("priority-normal","done");check(app.Bubble.PrepareContent()&&Find<TextBlock>(bubble,"Body").Text=="喵喵喵"&&app.Completion.Active,"completion resumes after ready reminders are handled");
                 Click(bubble,"Dismiss");check(!app.Completion.Active&&cfg.Pending.Single().Key=="priority-important","acknowledgement does not touch snoozed calendar item");
-                panel.OpenScheduleEditor(urgentRule.Id);Find<CheckBox>(panel.Root,"ScheduleImportant").IsChecked=false;Click(panel.Root,"SaveSchedule");
+                panel.OpenScheduleEditor(urgentRule.Id);check(!panel.HasUnsavedLocalEdits,"opening an existing schedule without edits does not flag unsaved");Find<CheckBox>(panel.Root,"ScheduleImportant").IsChecked=false;check(panel.HasUnsavedLocalEdits,"modifying an existing schedule flags unsaved edit");Click(panel.Root,"SaveSchedule");
                 check(!cfg.Pending.Single().AllowDuringQuiet&&cfg.CustomSchedules.Single(r=>r.Id==urgentRule.Id).Completed,"editing importance preserves fired one-shot completion and synchronizes its pending reminder");
                 app.Completion.Preview(app.Pet.AnimationTime);cfg.Pending.Single().SnoozeUntilUtc=DateTime.MinValue;cfg.Pending.Single().AllowDuringQuiet=true;
                 check(app.Bubble.PrepareContent()&&Find<TextBlock>(bubble,"Title").Text==urgentRule.Title&&!app.Completion.PromptReady,"important calendar note never waits for an animation handoff");
@@ -115,6 +116,12 @@ namespace DesktopKitten {
                 check(!app.Pet.IsVisible&&!agenda.IsVisible&&!panel.IsVisible&&!app.Bubble.IsVisible,"no real desktop windows shown by verification");agenda.Close();
                 cfg.QuietDailyEnabled=false;cfg.QuietUntilUtc=DateTime.MinValue;cfg.Pending.Clear();cfg.Pending.Add(new Reminder{Key="summary-a",Kind="water",Title="该喝水了喵",Due=DateTime.Now});cfg.Pending.Add(new Reminder{Key="summary-b",Kind="meal",Title="该吃饭了喵",Due=DateTime.Now});
                 app.SetQuietMinutes(30);app.ResumeReminders();check(app.Bubble.PrepareContent()&&Find<WrapPanel>(bubble,"SummaryActions").Visibility==Visibility.Visible,"manual resume shows one combined reminder card");Capture(app.Bubble,Path.Combine(output,"06-免打扰结束汇总.png"),284,222);Click(bubble,"SkipSummary");check(cfg.Pending.Count==0&&cfg.ReminderHistory.Any(r=>r.Key=="summary-a"&&r.Outcome=="skipped")&&cfg.ReminderHistory.Any(r=>r.Key=="summary-b"&&r.Outcome=="skipped"),"summary skip records skipped rather than closed or completed");
+                cfg.Pending.Add(new Reminder{Key="cycle-a",Kind="custom",Title="第一条",Message="A",Due=DateTime.Now.AddMinutes(-2)});
+                cfg.Pending.Add(new Reminder{Key="cycle-b",Kind="custom",Title="第二条",Message="B",Due=DateTime.Now.AddMinutes(-1)});
+                check(app.Bubble.PrepareContent()&&Find<TextBlock>(bubble,"Title").Text=="第一条"&&Find<Button>(bubble,"NextReminder").Visibility==Visibility.Visible,"multiple reminders show next-item button");
+                Click(bubble,"NextReminder");check(Find<TextBlock>(bubble,"Title").Text=="第二条","next-item button flips to second queued reminder");
+                Click(bubble,"DoneReminder");check(cfg.Pending.Single().Key=="cycle-a"&&app.Bubble.PrepareContent()&&Find<TextBlock>(bubble,"Title").Text=="第一条"&&Find<Button>(bubble,"NextReminder").Visibility==Visibility.Collapsed,"completing flipped reminder keeps remaining item and hides next-item button");
+                cfg.Pending.Clear();cfg.ReminderHistory.Clear();
             }catch(Exception ex){failure=ex;}
             File.WriteAllText(Path.Combine(output,"reminder-ui-qa.json"),new JavaScriptSerializer().Serialize(new{ok=failure==null,checks,error=failure==null?null:failure.ToString(),headless=true,desktopUiAutomationUsed=false,liveMessagesSent=0,realCodexConnectionStarted=false,installedVersionRestarted=false}));
         }

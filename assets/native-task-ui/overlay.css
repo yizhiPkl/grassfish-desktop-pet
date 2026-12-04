@@ -7,5 +7,12 @@ body{font-family:'Segoe UI','Microsoft YaHei UI',sans-serif;font-size:13px}
 .native-empty{padding:14px 16px;border-radius:28px;background:rgba(255,255,255,.94);color:#666;box-shadow:0 5px 22px #0002}
 .native-note{font-size:11px;line-height:16px;color:#777;margin:6px 12px 0;padding:5px 9px;background:#ffffffe6;border-radius:12px}
 .native-groups{display:flex;flex-direction:column;gap:8px}
+[data-testid="avatar-overlay-notification-badge"]{
+  background:radial-gradient(circle at 42% 34%,rgba(255,255,255,.16) 0%,rgba(226,238,250,.28) 65%,rgba(255,255,255,.72) 100%)!important;
+  border:1px solid rgba(255,255,255,.92)!important;
+  box-shadow:0 3px 10px rgba(14,24,36,.24),inset 0 2px 4px rgba(255,255,255,.85),inset 0 -2px 3px rgba(255,255,255,.55),0 0 0 0.65px rgba(18,30,44,.22)!important;
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  color:#18222c!important;
+}
 /* Stop is the original control, deliberately disabled until the existing host exposes a real stop operation. */
 button[data-native-stop-unavailable]{cursor:not-allowed!important;opacity:.48!important}
