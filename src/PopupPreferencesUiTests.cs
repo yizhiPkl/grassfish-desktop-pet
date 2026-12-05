@@ -17,7 +17,7 @@ namespace DesktopKitten {
         static async Task WaitForHover(KittenApp app){var until=DateTime.UtcNow.AddSeconds(3);while(app.Completion.Active&&DateTime.UtcNow<until){await Task.Delay(20);app.Pet.QaRender();}}
         static Point OpaquePoint(KittenApp app){
             var bitmap=app.Pet.QaDisplayedFrame;var pixels=Tests.Pixels(bitmap);double scale=PetSizing.Scale(app.Config.PetSize);
-            for(int y=90;y<160;y++)for(int x=90;x<170;x++)if(pixels[(y*bitmap.PixelWidth+x)*4+3]>240)return new Point((x+.5)*scale,(y+.5)*scale);
+            for(int y=130;y<180;y++)for(int x=110;x<170;x++)if(pixels[(y*bitmap.PixelWidth+x)*4+3]>240)return new Point((x+.5)*scale,(y+.5)*scale);
             throw new Exception("No opaque cat body in displayed completion frame");
         }
         static void CapturePanel(PanelWindow panel,string path){

@@ -321,11 +321,14 @@ namespace DesktopKitten {
             var clip=CurrentClip;
             Left=left+(clip!=null?clip.OriginX:0)*displayScale;Top=top+(clip!=null?clip.OriginY:0)*displayScale;
         }
-        void SetWideIdle(bool value){
-            if(wideIdle==value)return;
-            bool positioned=IsLoaded&&!double.IsNaN(Left)&&!double.IsNaN(Top);var oldBounds=positioned?CatBounds:Rect.Empty;
-            var oldClip=CurrentClip;wideIdle=value;
-            if(oldClip!=CurrentClip){ApplyArtworkLayout();if(positioned){PlaceCat(oldBounds.Left,oldBounds.Top);WindowNative.Clamp(this);app.PositionBubble();}}
+        void ApplyIdleImage(bool wide,BitmapSource bitmap,string key){
+            bool changed=wideIdle!=wide;
+            var oldBounds=changed&&IsLoaded&&!double.IsNaN(Left)&&!double.IsNaN(Top)?CatBounds:Rect.Empty;
+            var oldClip=CurrentClip;
+            if(key!=frameKey){picture.Source=bitmap;frameKey=key;FrameUpdates++;}
+            if(!changed)return;
+            wideIdle=wide;
+            if(oldClip!=CurrentClip){ApplyArtworkLayout();if(!oldBounds.IsEmpty){PlaceCat(oldBounds.Left,oldBounds.Top);WindowNative.Clamp(this);app.PositionBubble();}}
         }
         public void SetState(string value){
             if(value=="unknown")value="idle";if(value==state)return;
@@ -385,6 +388,14 @@ namespace DesktopKitten {
             if(state=="startup"){
                 var startup=app.Art.Idle!=null?app.Art.Idle.Startup:null;
                 if(startup==null||!app.Config.Animations||app.Status.State=="running"||app.Status.State=="waiting"||app.Status.State=="failed"||app.Completion.Active||elapsed>=startup.DurationMs){
+                    bool goIdle=!app.Completion.Active&&app.Status.State=="idle"&&app.Config.Animations&&app.Art.Idle!=null;
+                    if(goIdle){
+                        bool positioned=IsLoaded&&!double.IsNaN(Left)&&!double.IsNaN(Top);var oldBounds=positioned?CatBounds:Rect.Empty;
+                        state="idle";wideIdle=true;stateStart=now;if(idleScheduler!=null)idleScheduler.Reset(now);gaze=-1;gazeFollower.Reset();
+                        var pose=idleScheduler.Sample(now,true);picture.Source=app.Art.IdleFrame(pose);frameKey=pose.Key;FrameUpdates++;
+                        ApplyArtworkLayout();if(positioned){PlaceCat(oldBounds.Left,oldBounds.Top);WindowNative.Clamp(this);app.PositionBubble();}
+                        return;
+                    }
                     SetState(app.Completion.Active?(app.Completion.AwaitingHandoff?"running":"complete"):(app.Status.State=="running"?"running":"idle"));
                     elapsed=now-stateStart;
                 }else{
@@ -438,20 +449,19 @@ namespace DesktopKitten {
                 int shown=gazeFollower.Update(gaze,now);
                 if(shown>=0){
                     if(idleScheduler!=null)idleScheduler.Reset(now);
-                    SetWideIdle(false);
-                    string gazeKey="gaze:"+shown;if(gazeKey!=frameKey){picture.Source=app.Art.GazeFrame(shown);frameKey=gazeKey;FrameUpdates++;}return;
+                    string gazeKey="gaze:"+shown;
+                    if(gazeKey!=frameKey||wideIdle)ApplyIdleImage(false,app.Art.GazeFrame(shown),gazeKey);
+                    return;
                 }
             }else{gaze=-1;gazeFollower.Reset();}
             if(active=="idle" && app.Art.Idle!=null && app.Config.Animations && now>=completionIdleUntil){
-                SetWideIdle(true);
                 var pose=idleScheduler.Sample(now,true);
-                if(pose.Key!=frameKey){picture.Source=app.Art.IdleFrame(pose);frameKey=pose.Key;FrameUpdates++;}
+                if(pose.Key!=frameKey||!wideIdle)ApplyIdleImage(true,app.Art.IdleFrame(pose),pose.Key);
                 return;
             }
-            SetWideIdle(false);
             int row=Motion.Rows[active],column=app.Config.Animations?Motion.Frame(Motion.Durations[active],elapsed):0, phase=row==0&&app.Config.Animations?Motion.BlinkPhase(pettingIdleOrigin<0?now:now-pettingIdleOrigin):0;
             string key=row+":"+column+":"+phase;
-            if(key!=frameKey){picture.Source=app.Art.Frame(row,column,phase);frameKey=key;FrameUpdates++;}
+            if(key!=frameKey||wideIdle)ApplyIdleImage(false,app.Art.Frame(row,column,phase),key);
         }
     }
     public static class CuteUi {
