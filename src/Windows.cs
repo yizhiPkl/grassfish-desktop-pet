@@ -323,12 +323,24 @@ namespace DesktopKitten {
         }
         void ApplyIdleImage(bool wide,BitmapSource bitmap,string key){
             bool changed=wideIdle!=wide;
-            var oldBounds=changed&&IsLoaded&&!double.IsNaN(Left)&&!double.IsNaN(Top)?CatBounds:Rect.Empty;
+            var oldBounds=changed&&!double.IsNaN(Left)&&!double.IsNaN(Top)?CatBounds:Rect.Empty;
             var oldClip=CurrentClip;
             if(key!=frameKey){picture.Source=bitmap;frameKey=key;FrameUpdates++;}
             if(!changed)return;
             wideIdle=wide;
             if(oldClip!=CurrentClip){ApplyArtworkLayout();if(!oldBounds.IsEmpty){PlaceCat(oldBounds.Left,oldBounds.Top);WindowNative.Clamp(this);app.PositionBubble();}}
+        }
+        void SettleIdle(double now,bool allowIdleClip,double idleUntil=0){
+            bool positioned=!double.IsNaN(Left)&&!double.IsNaN(Top);var oldBounds=positioned?CatBounds:Rect.Empty;
+            var oldClip=CurrentClip;bool useIdle=allowIdleClip&&app.Config.Animations&&app.Art.Idle!=null;
+            state="idle";wideIdle=useIdle;stateStart=now;pettingIdleOrigin=now;
+            if(idleUntil>completionIdleUntil)completionIdleUntil=idleUntil;
+            if(idleScheduler!=null)idleScheduler.Reset(now);
+            gaze=-1;gazeFollower.Reset();
+            if(useIdle){var pose=idleScheduler.Sample(now,true);picture.Source=app.Art.IdleFrame(pose);frameKey=pose.Key;}
+            else{picture.Source=app.Art.Frame(0,0,0);frameKey="0:0:0";}
+            FrameUpdates++;
+            if(oldClip!=CurrentClip){ApplyArtworkLayout();if(positioned){PlaceCat(oldBounds.Left,oldBounds.Top);WindowNative.Clamp(this);app.PositionBubble();}}
         }
         public void SetState(string value){
             if(value=="unknown")value="idle";if(value==state)return;
@@ -338,9 +350,13 @@ namespace DesktopKitten {
                 else if(value=="running-right")walk.BeginWalk("right",clock.Elapsed.TotalMilliseconds);
                 else if(value!="walk-return")walk.Cancel();
             }
-            bool positioned=IsLoaded&&!double.IsNaN(Left)&&!double.IsNaN(Top);var oldBounds=positioned?CatBounds:Rect.Empty;
+            bool positioned=!double.IsNaN(Left)&&!double.IsNaN(Top);var oldBounds=positioned?CatBounds:Rect.Empty;
             var oldClip=CurrentClip;
             state=value;wideIdle=false;stateStart=clock.Elapsed.TotalMilliseconds;if(idleScheduler!=null)idleScheduler.Reset(stateStart);gaze=-1;gazeFollower.Reset();frameKey=null;
+            if((state=="running-left"||state=="running-right")&&walk!=null&&app.Art.Walk!=null){
+                var walkPose=walk.Sample(stateStart,app.Config.Animations);
+                if(walkPose!=null){picture.Source=app.Art.WalkFrame(walkPose);frameKey=walkPose.Key;FrameUpdates++;}
+            }
             if(oldClip!=CurrentClip){ApplyArtworkLayout();if(positioned){PlaceCat(oldBounds.Left,oldBounds.Top);WindowNative.Clamp(this);app.PositionBubble();}}
         }
         public void UpdateStatus(){
@@ -379,7 +395,7 @@ namespace DesktopKitten {
                 else{
                     var returned=completionReturn.Sample(clock.Elapsed.TotalMilliseconds);string returnKey="complete-return:"+returned.File;
                     if(returnKey!=frameKey){picture.Source=app.Art.CompletionFrame(returned);frameKey=returnKey;FrameUpdates++;}
-                    if(!completionReturn.Active){wideIdle=false;SetState("idle");stateStart=clock.Elapsed.TotalMilliseconds;pettingIdleOrigin=stateStart;completionIdleUntil=stateStart+350;if(idleScheduler!=null)idleScheduler.Reset(stateStart);picture.Source=app.Art.Frame(0,0,0);frameKey="0:0:0";gaze=-1;}
+                    if(!completionReturn.Active){double doneAt=clock.Elapsed.TotalMilliseconds;SettleIdle(doneAt,false,doneAt+350);}
                     return;
                 }
             }
@@ -389,13 +405,7 @@ namespace DesktopKitten {
                 var startup=app.Art.Idle!=null?app.Art.Idle.Startup:null;
                 if(startup==null||!app.Config.Animations||app.Status.State=="running"||app.Status.State=="waiting"||app.Status.State=="failed"||app.Completion.Active||elapsed>=startup.DurationMs){
                     bool goIdle=!app.Completion.Active&&app.Status.State=="idle"&&app.Config.Animations&&app.Art.Idle!=null;
-                    if(goIdle){
-                        bool positioned=IsLoaded&&!double.IsNaN(Left)&&!double.IsNaN(Top);var oldBounds=positioned?CatBounds:Rect.Empty;
-                        state="idle";wideIdle=true;stateStart=now;if(idleScheduler!=null)idleScheduler.Reset(now);gaze=-1;gazeFollower.Reset();
-                        var pose=idleScheduler.Sample(now,true);picture.Source=app.Art.IdleFrame(pose);frameKey=pose.Key;FrameUpdates++;
-                        ApplyArtworkLayout();if(positioned){PlaceCat(oldBounds.Left,oldBounds.Top);WindowNative.Clamp(this);app.PositionBubble();}
-                        return;
-                    }
+                    if(goIdle){SettleIdle(now,true);return;}
                     SetState(app.Completion.Active?(app.Completion.AwaitingHandoff?"running":"complete"):(app.Status.State=="running"?"running":"idle"));
                     elapsed=now-stateStart;
                 }else{
@@ -415,7 +425,7 @@ namespace DesktopKitten {
                         gaze=-1;return;
                     }
                     if(state=="walk-return"){
-                        wideIdle=false;SetState("idle");stateStart=now;pettingIdleOrigin=now;if(idleScheduler!=null)idleScheduler.Reset(now);picture.Source=app.Art.Frame(0,0,0);frameKey="0:0:0";gaze=-1;return;
+                        SettleIdle(now,true);return;
                     }
                 }
             }

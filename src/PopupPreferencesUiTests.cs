@@ -137,8 +137,38 @@ namespace DesktopKitten {
                 app.Pet.QaBeginPress(new Point(400,400));app.Pet.QaMovePointer(new Point(409,400));app.Pet.QaRender();check(!app.Completion.Active&&app.Pet.ActiveState=="running-right","true drag acknowledges once and gives the existing walking animation ownership");
                 for(int i=25;i<40;i++){app.Pet.QaMovePointer(new Point(409+(i-25)*2,400));app.Pet.QaRender();CapturePet(app,dragFrames,i,"拖动草鱼：沿用原来的行走动作",true);await Task.Delay(50);}
                 app.Pet.QaEndPress();app.Pet.QaRender();check(!app.Completion.Active&&app.Pet.ActiveState=="walk-return","releasing a real drag starts sit-back walk recovery instead of restarting completion");
-                for(int i=40;i<72;i++){app.Pet.QaRender();CapturePet(app,dragFrames,i,"松开后自然坐回待机，不再重复这次提醒",false);await Task.Delay(50);}
-                check(!app.Completion.Active&&app.Pet.ActiveState=="idle","walk sit-back recovery settles into idle cleanly");
+                var walkBounds=app.Pet.CatBounds;bool walkBoundsHeld=true,walkSettledDirectly=false;
+                for(int i=40;i<72;i++){
+                    app.Pet.QaRender();
+                    var curBounds=app.Pet.CatBounds;
+                    if(Math.Abs(curBounds.Left-walkBounds.Left)>0.01||Math.Abs(curBounds.Top-walkBounds.Top)>0.01)walkBoundsHeld=false;
+                    if(!walkSettledDirectly&&app.Pet.ActiveState=="idle"){
+                        var frame=app.Pet.QaDisplayedFrame;
+                        if(frame.PixelWidth==app.Art.Idle.Width&&frame.PixelHeight==app.Art.Idle.Height){
+                            var crop=new CroppedBitmap(frame,new Int32Rect(-app.Art.Idle.OriginX,-app.Art.Idle.OriginY,192,208));
+                            walkSettledDirectly=Tests.Pixels(crop).SequenceEqual(Tests.Pixels(app.Art.Frame(0,0,0)));
+                        }
+                    }
+                    CapturePet(app,dragFrames,i,"松开后自然坐回待机，不再重复这次提醒",false);await Task.Delay(50);
+                }
+                check(!app.Completion.Active&&app.Pet.ActiveState=="idle"&&walkBoundsHeld&&walkSettledDirectly,"right walk sit-back settles directly into wide idle without layout shift");
+                app.Pet.QaBeginPress(new Point(400,400));app.Pet.QaMovePointer(new Point(390,400));app.Pet.QaRender();check(app.Pet.ActiveState=="running-left"&&app.Pet.QaDisplayedFrame.PixelWidth==app.Art.Walk.Width,"left drag updates walk frame with layout");
+                app.Pet.QaEndPress();app.Pet.QaRender();check(app.Pet.ActiveState=="walk-return","left drag release enters walk-return");
+                var leftBounds=app.Pet.CatBounds;bool leftHeld=true,leftSettledDirectly=false;
+                for(int i=0;i<32;i++){
+                    app.Pet.QaRender();
+                    var curBounds=app.Pet.CatBounds;
+                    if(Math.Abs(curBounds.Left-leftBounds.Left)>0.01||Math.Abs(curBounds.Top-leftBounds.Top)>0.01)leftHeld=false;
+                    if(!leftSettledDirectly&&app.Pet.ActiveState=="idle"){
+                        var frame=app.Pet.QaDisplayedFrame;
+                        if(frame.PixelWidth==app.Art.Idle.Width&&frame.PixelHeight==app.Art.Idle.Height){
+                            var crop=new CroppedBitmap(frame,new Int32Rect(-app.Art.Idle.OriginX,-app.Art.Idle.OriginY,192,208));
+                            leftSettledDirectly=Tests.Pixels(crop).SequenceEqual(Tests.Pixels(app.Art.Frame(0,0,0)));
+                        }
+                    }
+                    await Task.Delay(50);
+                }
+                check(app.Pet.ActiveState=="idle"&&leftHeld&&leftSettledDirectly,"left walk sit-back settles directly into wide idle without layout shift");
                 completion.IsChecked=true;Preview(app,app.Art.Complete.EntryDurationMs+1200);app.Pet.QaCompletionPointer(new Point(-20,-20));app.Pet.QaRender();app.Pet.QaCompletionPointer(OpaquePoint(app));app.Pet.QaRender();await Task.Delay(400);app.Pet.QaRender();check(app.Completion.Active,"enabled completion popup retains explicit acknowledgement even beyond hover delay");
                 completion.IsChecked=false;app.Pet.QaCompletionPointer(new Point(-20,-20));app.Pet.QaRender();app.Pet.QaCompletionPointer(OpaquePoint(app));app.Pet.QaRender();await Task.Delay(100);app.Pet.QaCompletionPointer(new Point(-20,-20));app.Pet.QaRender();await Task.Delay(400);app.Pet.QaRender();check(app.Completion.Active,"leaving before 300ms cancels hover acknowledgement");
                 app.Pet.QaCompletionPointer(OpaquePoint(app));app.Pet.QaRender();await WaitForHover(app);check(app.Pet.ActiveState=="complete-return","a fresh 300ms dwell re-arms recovery after a cancelled hover");app.Status=new Snapshot{State="running",Connected=true};app.Pet.UpdateStatus();app.Pet.QaRender();check(app.Pet.ActiveState=="running","new task immediately preempts hover recovery");

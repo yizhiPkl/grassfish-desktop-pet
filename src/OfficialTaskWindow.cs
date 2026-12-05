@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
@@ -24,8 +25,9 @@ namespace DesktopKitten {
         readonly string assetRoot;readonly HashSet<string> opening=new HashSet<string>();
         readonly HashSet<uint> browserPids=new HashSet<uint>();
         readonly DispatcherTimer warmTimer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(15)};
-        readonly DispatcherTimer spinTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(33)};
-        readonly RotateTransform spinTransform=new RotateTransform(0,15,15);
+        readonly DoubleAnimation spinAnimation=new DoubleAnimation(0,360,TimeSpan.FromSeconds(1.15)){RepeatBehavior=RepeatBehavior.Forever};
+        readonly RotateTransform spinTransform=new RotateTransform();
+        bool spinning;
         readonly System.Diagnostics.Stopwatch loadWatch=new System.Diagnostics.Stopwatch();
         public double LastColdLoadMilliseconds;public int WarmReopens;public string LastVisibilityReason;public bool WarmCached {get{return view!=null&&!expanded;}}
         WebView2CompositionControl view;Task releaseTask=Task.FromResult(true),initializationTask=Task.FromResult(true);int generation;
@@ -71,27 +73,41 @@ namespace DesktopKitten {
             box.Children.Add(glint);
             return box;
         }
-        UIElement OrbitingArc(double size){
-            double c=size/2.0,rad=c-3.0;
+        UIElement OrbitingArc(double innerSize){
+            double c=innerSize/2.0,rad=Math.Max(4.0,c-1.85);
             spinTransform.CenterX=c;spinTransform.CenterY=c;
-            double sx=c,sy=c-rad;
-            double ex=c+rad*Math.Sin(2.15),ey=c-rad*Math.Cos(2.15);
-            string d=string.Format(System.Globalization.CultureInfo.InvariantCulture,"M {0:0.##},{1:0.##} A {2:0.##},{2:0.##} 0 0 1 {3:0.##},{4:0.##}",sx,sy,rad,ex,ey);
-            var box=new Grid{Width=size,Height=size,IsHitTestVisible=false};
-            var halo=new System.Windows.Shapes.Path{Width=size,Height=size,Data=Geometry.Parse(d),Stroke=new SolidColorBrush(Color.FromArgb(72,54,205,148)),StrokeThickness=4.2,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,RenderTransform=spinTransform};
-            var arc=new System.Windows.Shapes.Path{Width=size,Height=size,Data=Geometry.Parse(d),StrokeThickness=2.0,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,RenderTransform=spinTransform};
-            arc.Stroke=new LinearGradientBrush(Color.FromRgb(28,158,110),Color.FromRgb(128,242,194),new Point(0.1,0.1),new Point(0.9,0.9));
-            box.Children.Add(halo);box.Children.Add(arc);
+            var box=new Canvas{Width=innerSize,Height=innerSize,IsHitTestVisible=false};
+            // Subtle full-circle track so the spinning emerald comet reads as a crisp circular loop inside the glass wall.
+            var track=new System.Windows.Shapes.Ellipse{Width=rad*2,Height=rad*2,Stroke=new SolidColorBrush(Color.FromArgb(40,46,174,120)),StrokeThickness=1.2};
+            Canvas.SetLeft(track,c-rad);Canvas.SetTop(track,c-rad);
+            box.Children.Add(track);
+            var rotor=new Canvas{Width=innerSize,Height=innerSize,RenderTransform=spinTransform,IsHitTestVisible=false};
+            const int segs=18;const double sweepRad=Math.PI*1.15;
+            for(int i=0;i<segs;i++){
+                double t0=(double)i/segs,t1=(double)(i+1)/segs;
+                double a0=t0*sweepRad,a1=t1*sweepRad;
+                double sx=c+rad*Math.Sin(a0),sy=c-rad*Math.Cos(a0);
+                double ex=c+rad*Math.Sin(a1),ey=c-rad*Math.Cos(a1);
+                string d=string.Format(System.Globalization.CultureInfo.InvariantCulture,"M {0:0.###},{1:0.###} A {2:0.###},{2:0.###} 0 0 1 {3:0.###},{4:0.###}",sx,sy,rad,ex,ey);
+                double tm=0.5*(t0+t1);
+                byte r=(byte)Math.Round(30+tm*72),g=(byte)Math.Round(162+tm*78),b=(byte)Math.Round(112+tm*74);
+                PenLineCap sc=i==0?PenLineCap.Round:PenLineCap.Flat,ec=i==segs-1?PenLineCap.Round:PenLineCap.Flat;
+                byte glowA=(byte)Math.Round(68*tm*tm);
+                if(glowA>4)rotor.Children.Add(new System.Windows.Shapes.Path{Width=innerSize,Height=innerSize,Data=Geometry.Parse(d),Stroke=new SolidColorBrush(Color.FromArgb(glowA,54,205,148)),StrokeThickness=2.8,StrokeStartLineCap=sc,StrokeEndLineCap=ec});
+                byte coreA=(byte)Math.Round(14+241*Math.Pow(tm,1.35));
+                rotor.Children.Add(new System.Windows.Shapes.Path{Width=innerSize,Height=innerSize,Data=Geometry.Parse(d),Stroke=new SolidColorBrush(Color.FromArgb(coreA,r,g,b)),StrokeThickness=1.75,StrokeStartLineCap=sc,StrokeEndLineCap=ec});
+            }
+            box.Children.Add(rotor);
             return box;
         }
-        static UIElement BottomStatusRim(double size,Color glowColor,Color strokeA,Color strokeB){
-            double c=size/2.0,rad=c-3.0,a1=Math.PI*0.72,a2=Math.PI*1.28;
+        static UIElement BottomStatusRim(double innerSize,Color glowColor,Color strokeA,Color strokeB){
+            double c=innerSize/2.0,rad=Math.Max(4.0,c-1.85),a1=Math.PI*0.72,a2=Math.PI*1.28;
             double sx=c+rad*Math.Sin(a1),sy=c-rad*Math.Cos(a1);
             double ex=c+rad*Math.Sin(a2),ey=c-rad*Math.Cos(a2);
-            string d=string.Format(System.Globalization.CultureInfo.InvariantCulture,"M {0:0.##},{1:0.##} A {2:0.##},{2:0.##} 0 0 1 {3:0.##},{4:0.##}",sx,sy,rad,ex,ey);
-            var box=new Grid{Width=size,Height=size,IsHitTestVisible=false};
-            box.Children.Add(new System.Windows.Shapes.Path{Width=size,Height=size,Data=Geometry.Parse(d),Stroke=new SolidColorBrush(glowColor),StrokeThickness=4.4,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round});
-            box.Children.Add(new System.Windows.Shapes.Path{Width=size,Height=size,Data=Geometry.Parse(d),Stroke=new LinearGradientBrush(strokeA,strokeB,new Point(0,0.5),new Point(1,0.5)),StrokeThickness=2.1,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round});
+            string d=string.Format(System.Globalization.CultureInfo.InvariantCulture,"M {0:0.###},{1:0.###} A {2:0.###},{2:0.###} 0 0 1 {3:0.###},{4:0.###}",sx,sy,rad,ex,ey);
+            var box=new Canvas{Width=innerSize,Height=innerSize,IsHitTestVisible=false};
+            box.Children.Add(new System.Windows.Shapes.Path{Width=innerSize,Height=innerSize,Data=Geometry.Parse(d),Stroke=new SolidColorBrush(glowColor),StrokeThickness=3.2,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round});
+            box.Children.Add(new System.Windows.Shapes.Path{Width=innerSize,Height=innerSize,Data=Geometry.Parse(d),Stroke=new LinearGradientBrush(strokeA,strokeB,new Point(0,0.5),new Point(1,0.5)),StrokeThickness=1.8,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round});
             return box;
         }
         static UIElement LiquidGlassShell(double width,double height,bool flatIdle,bool hasNumber,bool hovered,UIElement content){
@@ -110,8 +126,9 @@ namespace DesktopKitten {
             rim.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)255:(byte)248,255,255,255),0.0));
             rim.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)145:(byte)92,208,228,246),0.48));
             rim.GradientStops.Add(new GradientStop(Color.FromArgb(hovered?(byte)236:(byte)200,244,250,255),1.0));
-            var glass=new Border{CornerRadius=new CornerRadius(Math.Max(1,r-0.65)),BorderThickness=new Thickness(1.05),BorderBrush=rim,Background=body,ClipToBounds=true};
-            var layers=new Grid();
+            var glass=new Border{CornerRadius=new CornerRadius(Math.Max(1,r-0.65)),BorderThickness=new Thickness(1.05),BorderBrush=rim,Background=body};
+            double innerW=Math.Max(1.0,width-3.4),innerH=Math.Max(1.0,height-3.4),innerR=Math.Max(1.0,r-1.7);
+            var layers=new Grid{Width=innerW,Height=innerH,Clip=new RectangleGeometry(new Rect(0,0,innerW,innerH),innerR,innerR)};
             // Soft curved spherical specular sheen (no hard rectangular box edge)
             var meniscus=new System.Windows.Shapes.Ellipse{Width=width*0.72,Height=height*0.54,VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,-height*0.08,0,0),IsHitTestVisible=false};
             var menFill=new RadialGradientBrush{GradientOrigin=new Point(0.5,0.22),Center=new Point(0.5,0.26),RadiusX=0.55,RadiusY=0.68};
@@ -155,9 +172,14 @@ namespace DesktopKitten {
             badge.Click+=(s,e)=>{if(expanded)Collapse();else Expand();};light.Children.Add(badge);
             loading.Template=LoadingPillTemplate();loading.Background=new SolidColorBrush(Color.FromArgb(242,255,255,255));loading.Padding=new Thickness(10,5,10,5);loading.FontSize=11;loading.Content="加载任务…";loading.Focusable=false;loading.Click+=(s,e)=>{if(!app.Codex.Current.Connected){app.Codex.Refresh();}else if(Error!=null){Error=null;StartView();}else Collapse();};light.Children.Add(loading);
             warmTimer.Tick+=(s,e)=>{warmTimer.Stop();if(!expanded)ReleaseView();};
-            spinTimer.Tick+=(s,e)=>{spinTransform.Angle=(spinTransform.Angle+5.5)%360;};
             SourceInitialized+=(s,e)=>{WindowNative.NoActivate(this,!app.Qa);lastShape="";ShapeWindow();};
-            Closed+=(s,e)=>{closed=true;warmTimer.Stop();spinTimer.Stop();SetInteractive(false);ReleaseView();};
+            Closed+=(s,e)=>{closed=true;warmTimer.Stop();SetSpinning(false);SetInteractive(false);ReleaseView();};
+        }
+        void SetSpinning(bool active){
+            if(spinning==active)return;
+            spinning=active;
+            if(active)spinTransform.BeginAnimation(RotateTransform.AngleProperty,spinAnimation);
+            else spinTransform.BeginAnimation(RotateTransform.AngleProperty,null);
         }
         bool Current(WebView2CompositionControl target,int token){return !closed&&ReferenceEquals(view,target)&&generation==token;}
         bool CanExpand {get{return !closed&&!app.UpdatePreparing&&expanded&&app.Pet.IsVisible&&app.Config.MonitorCodex&&app.Codex.Current.Connected;}}
@@ -214,8 +236,8 @@ namespace DesktopKitten {
             var c=app.Codex.Current;
             bool petAvailable=app.Pet.IsVisible||app.HeadlessQa;
             bool running=!app.Qa&&expanded&&CodexWindowActivation.IsRunning();
-            if(!petAvailable||!app.Config.MonitorCodex||!(c.Connected||c.DesktopRunning||running)){LastVisibilityReason=!petAvailable?"pet-hidden":!app.Config.MonitorCodex?"integration-disabled":"codex-not-running";expanded=false;spinTimer.Stop();ReleaseView();SetInteractive(false);Hide();return;}
-            if(!PopupRequested){LastVisibilityReason="popup-disabled";spinTimer.Stop();ReleaseView();SetInteractive(false);Hide();return;}
+            if(!petAvailable||!app.Config.MonitorCodex||!(c.Connected||c.DesktopRunning||running)){LastVisibilityReason=!petAvailable?"pet-hidden":!app.Config.MonitorCodex?"integration-disabled":"codex-not-running";expanded=false;SetSpinning(false);ReleaseView();SetInteractive(false);Hide();return;}
+            if(!PopupRequested){LastVisibilityReason="popup-disabled";SetSpinning(false);ReleaseView();SetInteractive(false);Hide();return;}
             LastVisibilityReason=c.Connected?(ActivityCount==0?"connected-empty":"connected-tasks"):"reconnecting";
             if(!c.Connected){SetInteractive(false);ReleaseView();}
             Position();if(!IsVisible&&!app.HeadlessQa)Show();DrawLight();if(expanded&&c.Connected&&!app.HeadlessQa){warmTimer.Stop();if(view!=null&&ready){view.CoreWebView2.Resume();view.Visibility=Visibility.Visible;}else if(Error==null)StartView();}Publish();
@@ -243,13 +265,14 @@ namespace DesktopKitten {
             bool anyError=connected&&!anyRunning&&!anyAttention&&items.Any(x=>x.Level=="danger");
             bool lightVisible=!(ready&&expanded);
             light.Visibility=lightVisible?Visibility.Visible:Visibility.Collapsed;
-            if(!closed&&lightVisible&&!expanded&&anyRunning){if(!spinTimer.IsEnabled)spinTimer.Start();}else spinTimer.Stop();
+            SetSpinning(!closed&&lightVisible&&!expanded&&anyRunning);
             if(pose==null)return;
             var size=BadgeDimensions();badge.Width=size.Width;badge.Height=size.Height;
             string visualKey=expanded+"|"+connected+"|"+count+"|"+anyRunning+"|"+anyAttention+"|"+anyError+"|"+pose.TrayAbove+"|"+badgeHovered+"|"+size.Width+"x"+size.Height;
             if(visualKey!=lastBadgeVisual){
                 lastBadgeVisual=visualKey;
                 UIElement inner;bool flatIdle=false,hasNumber=false;
+                double innerSize=Math.Max(1.0,size.Width-3.4);
                 if(expanded){
                     hasNumber=true;
                     inner=new System.Windows.Shapes.Path{Data=Geometry.Parse(pose.TrayAbove?"M 0,0 L 5,5 L 10,0":"M 0,5 L 5,0 L 10,5"),Stroke=badge.Foreground,StrokeThickness=1.8,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
@@ -263,8 +286,8 @@ namespace DesktopKitten {
                     inner=WarmDot(Color.FromRgb(210,252,230),Color.FromRgb(67,190,138),Color.FromRgb(35,140,96),Color.FromArgb(118,67,190,138),5.4);
                 }else{
                     hasNumber=true;
-                    var layer=new Grid{Width=size.Width,Height=size.Height};
-                    UIElement rimEffect=anyRunning?OrbitingArc(size.Width):anyAttention?BottomStatusRim(size.Width,Color.FromArgb(88,229,155,44),Color.FromRgb(218,136,18),Color.FromRgb(248,186,68)):anyError?BottomStatusRim(size.Width,Color.FromArgb(88,220,91,83),Color.FromRgb(196,62,56),Color.FromRgb(240,118,110)):BottomStatusRim(size.Width,Color.FromArgb(72,56,168,122),Color.FromRgb(40,145,102),Color.FromRgb(98,214,166));
+                    var layer=new Grid{Width=innerSize,Height=innerSize};
+                    UIElement rimEffect=anyRunning?OrbitingArc(innerSize):anyAttention?BottomStatusRim(innerSize,Color.FromArgb(88,229,155,44),Color.FromRgb(218,136,18),Color.FromRgb(248,186,68)):anyError?BottomStatusRim(innerSize,Color.FromArgb(88,220,91,83),Color.FromRgb(196,62,56),Color.FromRgb(240,118,110)):BottomStatusRim(innerSize,Color.FromArgb(72,56,168,122),Color.FromRgb(40,145,102),Color.FromRgb(98,214,166));
                     layer.Children.Add(rimEffect);
                     var num=new TextBlock{Text=count>99?"99+":count.ToString(),FontFamily=new FontFamily("Segoe UI"),FontSize=count>=10?11.5:12.5,FontWeight=FontWeights.SemiBold,Foreground=badge.Foreground,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,-0.5,0,0)};
                     layer.Children.Add(num);
