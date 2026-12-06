@@ -252,7 +252,7 @@ namespace DesktopKitten {
             var pet=app.Pet;if(double.IsNaN(pet.Left)||double.IsNaN(pet.Top))return;
             var area=WindowNative.WorkArea(pet,new Point(pet.CatBounds.Left+pet.CatBounds.Width/2,pet.CatBounds.Top+pet.CatBounds.Height/2));
             var size=BadgeDimensions();
-            pose=NativeTaskPlacement.Place(new Rect(pet.Left,pet.Top,pet.Width,pet.Height),area,expanded,measuredHeight,size.Width,size.Height);
+            pose=NativeTaskPlacement.Place(pet.ArtworkBounds,area,expanded,measuredHeight,size.Width,size.Height);
             var b=pose.Window;if(Math.Abs(Left-b.Left)>.1||double.IsNaN(Left))Left=b.Left;if(Math.Abs(Top-b.Top)>.1||double.IsNaN(Top))Top=b.Top;if(Math.Abs(Width-b.Width)>.1)Width=b.Width;if(Math.Abs(Height-b.Height)>.1)Height=b.Height;
             ShapeWindow();DrawLight();string key=b.ToString()+";"+pose.Badge.ToString()+";"+pose.Tray.ToString();if(lastLayout!=key){lastLayout=key;Publish();}
         }

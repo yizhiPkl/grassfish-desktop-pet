@@ -189,7 +189,10 @@ namespace DesktopKitten {
     }
     public sealed class PetWindow : Window {
         readonly KittenApp app;
+        readonly Canvas stage;
         readonly Image picture;
+        readonly WorkAnimation canvasLayout;
+        WorkAnimation displayedClip;
         readonly DispatcherTimer timer;
         readonly Stopwatch clock=Stopwatch.StartNew();
         readonly WorkSession workSession=new WorkSession();
@@ -216,8 +219,21 @@ namespace DesktopKitten {
         public string CurrentFrame {get{return frameKey;}}
         public int FrameUpdates {get;private set;}
         internal BitmapSource QaDisplayedFrame {get{if(!app.Qa)throw new InvalidOperationException("QA only");return picture.Source as BitmapSource;}}
+        internal Rect QaPictureBounds {get{if(!app.Qa)throw new InvalidOperationException("QA only");return new Rect(Canvas.GetLeft(picture),Canvas.GetTop(picture),picture.Width,picture.Height);}}
         internal void QaRender(){if(!app.Qa)throw new InvalidOperationException("QA only");Render();}
         public double AnimationTime {get{return clock.Elapsed.TotalMilliseconds;}}
+        static WorkAnimation ComputeCanvasLayout(Assets art){
+            var bounds=new Rect(0,0,192,208);
+            if(art.Idle!=null){
+                if(art.Idle.Layout!=null)bounds.Union(new Rect(art.Idle.Layout.OriginX,art.Idle.Layout.OriginY,art.Idle.Layout.Width,art.Idle.Layout.Height));
+                if(art.Idle.Startup!=null&&art.Idle.Startup.Layout!=null)bounds.Union(new Rect(art.Idle.Startup.Layout.OriginX,art.Idle.Startup.Layout.OriginY,art.Idle.Startup.Layout.Width,art.Idle.Startup.Layout.Height));
+            }
+            if(art.Work!=null)bounds.Union(new Rect(art.Work.OriginX,art.Work.OriginY,art.Work.Width,art.Work.Height));
+            if(art.Complete!=null)bounds.Union(new Rect(art.Complete.OriginX,art.Complete.OriginY,art.Complete.Width,art.Complete.Height));
+            if(art.PettingLayout!=null)bounds.Union(new Rect(art.PettingLayout.OriginX,art.PettingLayout.OriginY,art.PettingLayout.Width,art.PettingLayout.Height));
+            if(art.Walk!=null&&art.Walk.Layout!=null)bounds.Union(new Rect(art.Walk.Layout.OriginX,art.Walk.Layout.OriginY,art.Walk.Layout.Width,art.Walk.Layout.Height));
+            return new WorkAnimation{OriginX=(int)Math.Floor(bounds.Left),OriginY=(int)Math.Floor(bounds.Top),Width=(int)Math.Ceiling(bounds.Width),Height=(int)Math.Ceiling(bounds.Height)};
+        }
         WorkAnimation CurrentClip {get{
             if(state=="petting")return app.Art.PettingLayout;
             if(state=="complete"||state=="complete-return")return app.Art.Complete;
@@ -228,16 +244,19 @@ namespace DesktopKitten {
             return null;
         }}
         public Rect CatBounds { get {
-            var clip=CurrentClip;
-            return new Rect(Left-(clip!=null?clip.OriginX:0)*displayScale,Top-(clip!=null?clip.OriginY:0)*displayScale,192*displayScale,208*displayScale);
+            return new Rect(Left-canvasLayout.OriginX*displayScale,Top-canvasLayout.OriginY*displayScale,192*displayScale,208*displayScale);
+        } }
+        public Rect ArtworkBounds { get {
+            var clip=CurrentClip;var cat=CatBounds;
+            return new Rect(cat.Left+(clip!=null?clip.OriginX:0)*displayScale,cat.Top+(clip!=null?clip.OriginY:0)*displayScale,(clip!=null?clip.Width:192)*displayScale,(clip!=null?clip.Height:208)*displayScale);
         } }
         public PetWindow(KittenApp app) {
-            this.app=app;completionReturn=new CompletionReturn(app.Art.Complete);if(app.Art.Petting!=null)petting=new PettingPlayer(app.Art.Petting);if(app.Art.Idle!=null)idleScheduler=new IdleScheduler(app.Art.Idle);if(app.Art.Walk!=null)walk=new WalkPlayer(app.Art.Walk);if(app.Art.Idle!=null&&app.Art.Idle.Startup!=null&&app.Config.Animations){state="startup";stateStart=clock.Elapsed.TotalMilliseconds;}displayScale=PetSizing.Scale(app.Config.PetSize);var dimensions=PetSizing.Dimensions(app.Config.PetSize);Title="桌面小猫";Width=dimensions.Width;Height=dimensions.Height;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
+            this.app=app;canvasLayout=ComputeCanvasLayout(app.Art);completionReturn=new CompletionReturn(app.Art.Complete);if(app.Art.Petting!=null)petting=new PettingPlayer(app.Art.Petting);if(app.Art.Idle!=null)idleScheduler=new IdleScheduler(app.Art.Idle);if(app.Art.Walk!=null)walk=new WalkPlayer(app.Art.Walk);if(app.Art.Idle!=null&&app.Art.Idle.Startup!=null&&app.Config.Animations){state="startup";stateStart=clock.Elapsed.TotalMilliseconds;}displayScale=PetSizing.Scale(app.Config.PetSize);Title="桌面小猫";WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
             AllowsTransparency=true;Background=Brushes.Transparent;Topmost=true;ShowInTaskbar=app.Qa;ShowActivated=false;
-            picture=new Image {Width=Width,Height=Height,Stretch=Stretch.Uniform};Content=picture;
-            RenderOptions.SetBitmapScalingMode(picture,BitmapScalingMode.HighQuality);
+            stage=new Canvas();picture=new Image {Stretch=Stretch.Uniform};RenderOptions.SetBitmapScalingMode(picture,BitmapScalingMode.HighQuality);stage.Children.Add(picture);Content=stage;
+            ApplyWindowLayout();
             SourceInitialized+=(s,e)=>WindowNative.NoActivate(this,!app.Qa);
-            Loaded+=(s,e)=> {var area=WindowNative.WorkArea(this,WindowNative.Cursor(this));var pos=PetSizing.InitialPosition(app.Config,area,PetSizing.Dimensions(app.Config.PetSize));ApplyArtworkLayout();PlaceCat(pos.X,pos.Y);WindowNative.Clamp(this);Render();};
+            Loaded+=(s,e)=> {var area=WindowNative.WorkArea(this,WindowNative.Cursor(this));var pos=PetSizing.InitialPosition(app.Config,area,PetSizing.Dimensions(app.Config.PetSize));ApplyWindowLayout();PlaceCat(pos.X,pos.Y);Clamp();Render();};
             MouseLeftButtonDown+=(s,e)=> {
                 if(e.ClickCount==2){app.OpenPanel();e.Handled=true;return;}
                 BeginPointerPress(WindowNative.Cursor(this));CaptureMouse();
@@ -277,7 +296,7 @@ namespace DesktopKitten {
         }
         void EndPointerPress(){mouseDown=false;if(dragging)EndDrag(true);}
         void EndDrag(bool persistPosition){
-            dragging=false;WindowNative.Clamp(this);
+            dragging=false;Clamp();
             if(persistPosition){app.Config.X=CatBounds.Left;app.Config.Y=CatBounds.Top;app.Config.HasPosition=true;app.Persist();}
             app.Completion.Update(app.Status,clock.Elapsed.TotalMilliseconds,app.Config.MonitorCodex&&app.Art.Complete!=null);
             workSession.Update(app.Status.State=="running",clock.Elapsed.TotalMilliseconds);
@@ -296,7 +315,8 @@ namespace DesktopKitten {
             var absolute=app.HeadlessQa?qaCompletionPointer.Value:WindowNative.Cursor(this);
             moved=lastCompletionPointer.HasValue&&(absolute-lastCompletionPointer.Value).Length>.1;lastCompletionPointer=absolute;
             if(!app.HeadlessQa&&!IsMouseOver)return false;
-            var point=app.HeadlessQa?absolute:absolute-new Vector(Left,Top);
+            var artBounds=ArtworkBounds;
+            var point=app.HeadlessQa?absolute:absolute-new Vector(artBounds.Left,artBounds.Top);
             var bitmap=picture.Source as BitmapSource;
             int x=(int)Math.Floor(point.X/displayScale),y=(int)Math.Floor(point.Y/displayScale);
             if(bitmap==null||point.X<0||point.Y<0||x>=bitmap.PixelWidth||y>=bitmap.PixelHeight||bitmap.Format.BitsPerPixel!=32)return false;
@@ -308,39 +328,62 @@ namespace DesktopKitten {
             bool positioned=IsLoaded&&!double.IsNaN(Left)&&!double.IsNaN(Top);
             // Size presets refer to the cat, not the cat-plus-keyboard rectangle.
             var bounds=positioned?PetSizing.ResizeKeepingFeet(CatBounds,app.Config.PetSize):new Rect(0,0,dimensions.Width,dimensions.Height);
-            displayScale=PetSizing.Scale(app.Config.PetSize);ApplyArtworkLayout();
-            if(positioned){PlaceCat(bounds.Left,bounds.Top);WindowNative.Clamp(this);app.Config.X=CatBounds.Left;app.Config.Y=CatBounds.Top;app.Config.HasPosition=true;}
+            displayScale=PetSizing.Scale(app.Config.PetSize);ApplyWindowLayout();
+            if(positioned){PlaceCat(bounds.Left,bounds.Top);Clamp();app.Config.X=CatBounds.Left;app.Config.Y=CatBounds.Top;app.Config.HasPosition=true;}
             gaze=-1;gazeFollower.Reset();frameKey=null;Render();if(positioned)app.PositionBubble();
         }
-        void ApplyArtworkLayout(){
-            var clip=CurrentClip;
-            Width=(clip!=null?clip.Width:192)*displayScale;Height=(clip!=null?clip.Height:208)*displayScale;
-            picture.Width=Width;picture.Height=Height;
+        public void Clamp(){
+            if(double.IsNaN(Left)||double.IsNaN(Top))return;
+            var cat=CatBounds;
+            var area=WindowNative.WorkArea(this,new Point(cat.Left+cat.Width/2,cat.Top+cat.Height/2));
+            double x=Math.Max(area.Left,Math.Min(cat.Left,area.Right-cat.Width));
+            double y=Math.Max(area.Top,Math.Min(cat.Top,area.Bottom-cat.Height));
+            if(Math.Abs(x-cat.Left)>1e-6||Math.Abs(y-cat.Top)>1e-6)PlaceCat(x,y);
+        }
+        void ApplyWindowLayout(){
+            Width=canvasLayout.Width*displayScale;Height=canvasLayout.Height*displayScale;
+            stage.Width=Width;stage.Height=Height;
+            ApplyPictureLayout(displayedClip??CurrentClip);
+        }
+        void ApplyPictureLayout(WorkAnimation clip){
+            int ox=clip!=null?clip.OriginX:0,oy=clip!=null?clip.OriginY:0;
+            int cw=clip!=null?clip.Width:192,ch=clip!=null?clip.Height:208;
+            picture.Width=cw*displayScale;picture.Height=ch*displayScale;
+            Canvas.SetLeft(picture,(ox-canvasLayout.OriginX)*displayScale);
+            Canvas.SetTop(picture,(oy-canvasLayout.OriginY)*displayScale);
+        }
+        static bool SameClip(WorkAnimation a,WorkAnimation b){
+            int ax=a!=null?a.OriginX:0,ay=a!=null?a.OriginY:0,aw=a!=null?a.Width:192,ah=a!=null?a.Height:208;
+            int bx=b!=null?b.OriginX:0,by=b!=null?b.OriginY:0,bw=b!=null?b.Width:192,bh=b!=null?b.Height:208;
+            return ax==bx&&ay==by&&aw==bw&&ah==bh;
+        }
+        void ShowFrame(BitmapSource bitmap,string key,WorkAnimation clip){
+            bool clipChanged=!SameClip(displayedClip,clip);
+            if(clipChanged){displayedClip=clip;ApplyPictureLayout(clip);}
+            if(key!=frameKey||clipChanged){picture.Source=bitmap;frameKey=key;FrameUpdates++;}
         }
         public void PlaceCat(double left,double top){
-            var clip=CurrentClip;
-            Left=left+(clip!=null?clip.OriginX:0)*displayScale;Top=top+(clip!=null?clip.OriginY:0)*displayScale;
+            Left=left+canvasLayout.OriginX*displayScale;Top=top+canvasLayout.OriginY*displayScale;
         }
         void ApplyIdleImage(bool wide,BitmapSource bitmap,string key){
             bool changed=wideIdle!=wide;
-            var oldBounds=changed&&!double.IsNaN(Left)&&!double.IsNaN(Top)?CatBounds:Rect.Empty;
             var oldClip=CurrentClip;
-            if(key!=frameKey){picture.Source=bitmap;frameKey=key;FrameUpdates++;}
-            if(!changed)return;
             wideIdle=wide;
-            if(oldClip!=CurrentClip){ApplyArtworkLayout();if(!oldBounds.IsEmpty){PlaceCat(oldBounds.Left,oldBounds.Top);WindowNative.Clamp(this);app.PositionBubble();}}
+            var newClip=CurrentClip;
+            ShowFrame(bitmap,key,newClip);
+            if(changed&&!SameClip(oldClip,newClip)&&!double.IsNaN(Left)&&!double.IsNaN(Top))app.PositionBubble();
         }
         void SettleIdle(double now,bool allowIdleClip,double idleUntil=0){
-            bool positioned=!double.IsNaN(Left)&&!double.IsNaN(Top);var oldBounds=positioned?CatBounds:Rect.Empty;
+            bool positioned=!double.IsNaN(Left)&&!double.IsNaN(Top);
             var oldClip=CurrentClip;bool useIdle=allowIdleClip&&app.Config.Animations&&app.Art.Idle!=null;
             state="idle";wideIdle=useIdle;stateStart=now;pettingIdleOrigin=now;
             if(idleUntil>completionIdleUntil)completionIdleUntil=idleUntil;
             if(idleScheduler!=null)idleScheduler.Reset(now);
             gaze=-1;gazeFollower.Reset();
-            if(useIdle){var pose=idleScheduler.Sample(now,true);picture.Source=app.Art.IdleFrame(pose);frameKey=pose.Key;}
-            else{picture.Source=app.Art.Frame(0,0,0);frameKey="0:0:0";}
-            FrameUpdates++;
-            if(oldClip!=CurrentClip){ApplyArtworkLayout();if(positioned){PlaceCat(oldBounds.Left,oldBounds.Top);WindowNative.Clamp(this);app.PositionBubble();}}
+            var newClip=CurrentClip;
+            if(useIdle){var pose=idleScheduler.Sample(now,true);ShowFrame(app.Art.IdleFrame(pose),pose.Key,newClip);}
+            else{ShowFrame(app.Art.Frame(0,0,0),"0:0:0",newClip);}
+            if(positioned&&!SameClip(oldClip,newClip))app.PositionBubble();
         }
         public void SetState(string value){
             if(value=="unknown")value="idle";if(value==state)return;
@@ -350,14 +393,15 @@ namespace DesktopKitten {
                 else if(value=="running-right")walk.BeginWalk("right",clock.Elapsed.TotalMilliseconds);
                 else if(value!="walk-return")walk.Cancel();
             }
-            bool positioned=!double.IsNaN(Left)&&!double.IsNaN(Top);var oldBounds=positioned?CatBounds:Rect.Empty;
+            bool positioned=!double.IsNaN(Left)&&!double.IsNaN(Top);
             var oldClip=CurrentClip;
             state=value;wideIdle=false;stateStart=clock.Elapsed.TotalMilliseconds;if(idleScheduler!=null)idleScheduler.Reset(stateStart);gaze=-1;gazeFollower.Reset();frameKey=null;
+            var newClip=CurrentClip;
             if((state=="running-left"||state=="running-right")&&walk!=null&&app.Art.Walk!=null){
                 var walkPose=walk.Sample(stateStart,app.Config.Animations);
-                if(walkPose!=null){picture.Source=app.Art.WalkFrame(walkPose);frameKey=walkPose.Key;FrameUpdates++;}
+                if(walkPose!=null)ShowFrame(app.Art.WalkFrame(walkPose),walkPose.Key,newClip);
             }
-            if(oldClip!=CurrentClip){ApplyArtworkLayout();if(positioned){PlaceCat(oldBounds.Left,oldBounds.Top);WindowNative.Clamp(this);app.PositionBubble();}}
+            if(positioned&&!SameClip(oldClip,newClip))app.PositionBubble();
         }
         public void UpdateStatus(){
             app.Completion.Update(app.Status,clock.Elapsed.TotalMilliseconds,app.Config.MonitorCodex&&app.Art.Complete!=null);
@@ -387,14 +431,14 @@ namespace DesktopKitten {
             var pose=petting.Sample(now);
             if(pose.state=="idle"){if(state=="petting"){SetState("idle");stateStart=petting.IdleOrigin;pettingIdleOrigin=petting.IdleOrigin;if(idleScheduler!=null)idleScheduler.Reset(petting.IdleOrigin);}return false;}
             SetState("petting");string pettingKey="petting:"+string.Join("|",pose.layers.Select(f=>f.id+":"+f.weight.ToString("R",CultureInfo.InvariantCulture)));
-            if(pettingKey!=frameKey){picture.Source=app.Art.PettingFrame(pose.layers);frameKey=pettingKey;FrameUpdates++;}gaze=-1;return true;
+            ShowFrame(app.Art.PettingFrame(pose.layers),pettingKey,CurrentClip);gaze=-1;return true;
         }
         void Render() {
             if(state=="complete-return"&&completionReturn.Active){
                 if(app.Completion.Active||app.Status.State=="running"||app.Status.State=="waiting"||app.Status.State=="failed"||dragging||!app.Config.Animations){completionReturn.Cancel();UpdateStatus();}
                 else{
                     var returned=completionReturn.Sample(clock.Elapsed.TotalMilliseconds);string returnKey="complete-return:"+returned.File;
-                    if(returnKey!=frameKey){picture.Source=app.Art.CompletionFrame(returned);frameKey=returnKey;FrameUpdates++;}
+                    ShowFrame(app.Art.CompletionFrame(returned),returnKey,CurrentClip);
                     if(!completionReturn.Active){double doneAt=clock.Elapsed.TotalMilliseconds;SettleIdle(doneAt,false,doneAt+350);}
                     return;
                 }
@@ -411,7 +455,7 @@ namespace DesktopKitten {
                 }else{
                     int idx=Math.Min(startup.Frames-1,Math.Max(0,(int)Math.Floor(elapsed/startup.FrameDurationMs)));
                     string startupKey="startup:"+idx;
-                    if(startupKey!=frameKey){picture.Source=app.Art.StartupFrame(idx);frameKey=startupKey;FrameUpdates++;}
+                    ShowFrame(app.Art.StartupFrame(idx),startupKey,CurrentClip);
                     gaze=-1;return;
                 }
             }
@@ -421,7 +465,7 @@ namespace DesktopKitten {
                 }else{
                     var walkPose=walk.Sample(now,app.Config.Animations);
                     if(walkPose!=null){
-                        if(walkPose.Key!=frameKey){picture.Source=app.Art.WalkFrame(walkPose);frameKey=walkPose.Key;FrameUpdates++;}
+                        ShowFrame(app.Art.WalkFrame(walkPose),walkPose.Key,CurrentClip);
                         gaze=-1;return;
                     }
                     if(state=="walk-return"){
@@ -441,14 +485,14 @@ namespace DesktopKitten {
                 if(app.Art.Complete!=null&&app.Completion.TryHandoff(pose,app.Art.Complete.HandoffWorkIndex,app.Config.Animations,now)){
                     SetState("complete");active=state;
                 }else{
-                if(pose.Key!=frameKey){picture.Source=app.Art.WorkFrame(pose);frameKey=pose.Key;FrameUpdates++;}
+                ShowFrame(app.Art.WorkFrame(pose),pose.Key,CurrentClip);
                 gaze=-1;return;
                 }
             }
             if(active=="complete"&&app.Art.Complete!=null){
                 var pose=app.Art.Complete.Sample(app.Completion.Elapsed(now),app.Config.Animations);string completeKey="complete:"+pose.Key;
                 lastCompletionPose=pose;
-                if(completeKey!=frameKey){picture.Source=app.Art.CompletionFrame(pose);frameKey=completeKey;FrameUpdates++;}
+                ShowFrame(app.Art.CompletionFrame(pose),completeKey,CurrentClip);
                 bool moved,inside=CompletionPointerInside(out moved);
                 if(completionAttention.Observe(app.Completion.Sequence,app.Completion.PromptReady,inside,app.Config.ShowCompletionPopup,now,moved)&&!mouseDown&&!dragging&&(ContextMenu==null||!ContextMenu.IsOpen))app.DismissCompletion();
                 if(app.Completion.TryPresentPrompt(pose))app.Bubble.Refresh();gaze=-1;return;

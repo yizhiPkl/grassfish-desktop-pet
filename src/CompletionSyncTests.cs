@@ -81,7 +81,7 @@ namespace DesktopKitten {
             File.WriteAllText(Path.Combine(output,"completion-sync-qa.json"),new JavaScriptSerializer{MaxJsonLength=1024*1024}.Serialize(new{ok=failure==null,checks,observations,error=failure==null?null:failure.ToString(),liveMessagesSent=0,realCodexConnectionStarted=false,originalPetStopped=false,artworkModified=false}));
         }
         static void SaveScene(KittenApp app,string path){
-            app.Pet.UpdateLayout();app.Bubble.UpdateLayout();var bounds=new Rect(app.Pet.Left,app.Pet.Top,app.Pet.Width,app.Pet.Height);
+            app.Pet.UpdateLayout();app.Bubble.UpdateLayout();var bounds=app.Pet.ArtworkBounds;
             if(app.Bubble.IsVisible)bounds.Union(new Rect(app.Bubble.Left,app.Bubble.Top,app.Bubble.Width,app.Bubble.Height));bounds.Inflate(24,24);
             var visual=new DrawingVisual();using(var dc=visual.RenderOpen()){
                 dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(239,242,233)),null,new Rect(0,0,bounds.Width,bounds.Height));

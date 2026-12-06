@@ -112,7 +112,7 @@ namespace DesktopKitten {
             return true;
         }
         public void Position(PetWindow pet){
-            var visual=new Rect(pet.Left,pet.Top,pet.Width,pet.Height);if(app.Badge!=null&&app.Badge.IsVisible&&!app.Badge.BadgeBounds.IsEmpty){visual=Rect.Union(visual,app.Badge.BadgeBounds);if(!app.Badge.TrayBounds.IsEmpty)visual=Rect.Union(visual,app.Badge.TrayBounds);}var area=WindowNative.WorkArea(pet,new Point(pet.CatBounds.Left+pet.CatBounds.Width/2,pet.CatBounds.Top+pet.CatBounds.Height/2));var pose=PopupPlacement.Place(visual,new Size(284,noticeKind==NoticeKind.Completion?180:222),area);
+            var visual=pet.ArtworkBounds;if(app.Badge!=null&&app.Badge.IsVisible&&!app.Badge.BadgeBounds.IsEmpty){visual=Rect.Union(visual,app.Badge.BadgeBounds);if(!app.Badge.TrayBounds.IsEmpty)visual=Rect.Union(visual,app.Badge.TrayBounds);}var area=WindowNative.WorkArea(pet,new Point(pet.CatBounds.Left+pet.CatBounds.Width/2,pet.CatBounds.Top+pet.CatBounds.Height/2));var pose=PopupPlacement.Place(visual,new Size(284,noticeKind==NoticeKind.Completion?180:222),area);
             Width=pose.Bounds.Width;Height=pose.Bounds.Height;Left=pose.Bounds.Left;Top=pose.Bounds.Top;
             double ax=Math.Max(35,Math.Min(Width-35,pose.Anchor.X-Left)),ay=Math.Max(35,Math.Min(Height-35,pose.Anchor.Y-Top));string geom;
             if(pose.Side=="bottom")geom=string.Format(System.Globalization.CultureInfo.InvariantCulture,"M {0},{1} L {2},{3} L {4},{1}",ax-9,Height-11,ax,Height-1,ax+9);

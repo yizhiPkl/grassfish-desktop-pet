@@ -21,13 +21,15 @@ namespace DesktopKitten {
                 var clip=app.Art.Complete;
                 foreach(var size in new[]{"small","medium","large"}){
                     app.Config.PetSize=size;app.Pet.ApplySize();Preview(app,clip.EntryDurationMs+1200);double scale=PetSizing.Scale(size);
-                    check(Math.Abs(app.Pet.Width-clip.Width*scale)<.001&&Math.Abs(app.Pet.CatBounds.Width-192*scale)<.001,"completion canvas preserves cat scale: "+size);
+                    var hostBounds=new Rect(app.Pet.Left,app.Pet.Top,app.Pet.Width,app.Pet.Height);
+                    check(Math.Abs(app.Pet.ArtworkBounds.Width-clip.Width*scale)<.001&&Math.Abs(app.Pet.CatBounds.Width-192*scale)<.001,"completion canvas preserves cat scale: "+size);
                     var before=Tests.Pixels(app.Pet.QaDisplayedFrame);Save(app.Pet.QaDisplayedFrame,Path.Combine(output,size+"-before-close.png"));Close(app);
                     check(!app.Completion.Active&&app.Pet.ActiveState=="complete-return","actual close button acknowledges immediately and starts tail recovery: "+size);
                     app.Pet.QaRender();check(before.SequenceEqual(Tests.Pixels(app.Pet.QaDisplayedFrame)),"close starts from the displayed tail phase without snapping: "+size);
-                    var until=DateTime.UtcNow.AddSeconds(4);while(app.Pet.ActiveState=="complete-return"&&DateTime.UtcNow<until){await Task.Delay(25);app.Pet.QaRender();}
+                    var until=DateTime.UtcNow.AddSeconds(4);Func<double,double,bool> sameCoord=(a,b)=>(double.IsNaN(a)&&double.IsNaN(b))||Math.Abs(a-b)<.001;bool hostHeld=true;while(app.Pet.ActiveState=="complete-return"&&DateTime.UtcNow<until){await Task.Delay(25);app.Pet.QaRender();if(!sameCoord(app.Pet.Left,hostBounds.Left)||!sameCoord(app.Pet.Top,hostBounds.Top)||!sameCoord(app.Pet.Width,hostBounds.Width)||!sameCoord(app.Pet.Height,hostBounds.Height))hostHeld=false;}
+                    check(hostHeld&&sameCoord(app.Pet.Left,hostBounds.Left)&&sameCoord(app.Pet.Top,hostBounds.Top)&&sameCoord(app.Pet.Width,hostBounds.Width)&&sameCoord(app.Pet.Height,hostBounds.Height),"completion recovery never resizes or moves host window: "+size);
                     check(app.Pet.ActiveState=="idle"&&Tests.Pixels(app.Pet.QaDisplayedFrame).SequenceEqual(Tests.Pixels(app.Art.Frame(0,0,0))),"tail recovery reaches the actual original idle pixels: "+size);
-                    check(Math.Abs(app.Pet.Width-192*scale)<.001,"original idle returns at exactly the same cat scale: "+size);Save(app.Pet.QaDisplayedFrame,Path.Combine(output,size+"-after-idle.png"));
+                    check(Math.Abs(app.Pet.ArtworkBounds.Width-192*scale)<.001,"original idle returns at exactly the same cat scale: "+size);Save(app.Pet.QaDisplayedFrame,Path.Combine(output,size+"-after-idle.png"));
                 }
                 Preview(app,250);Close(app);check(app.Pet.ActiveState=="complete-return","closing during keyboard exit uses forward recovery rather than teleporting to idle");
                 app.Status=new Snapshot{State="running",Connected=true};app.Pet.UpdateStatus();app.Pet.QaRender();check(app.Pet.ActiveState=="running","new task preempts completion recovery immediately");

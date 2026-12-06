@@ -159,7 +159,7 @@ namespace DesktopKitten {
             if(string.IsNullOrWhiteSpace(tipBody))tipBody="到时间啦，点击查看今日小事。";
             tray.ShowBalloonTip(4000,tipTitle,tipBody,Forms.ToolTipIcon.None);
         }
-        public void ShowPet(bool locate){if(HeadlessQa)return;if(!Pet.IsVisible)Pet.Show();lastBalloonKey=null;if(locate){var area=WindowNative.WorkArea(Pet,WindowNative.Cursor(Pet));var cat=Pet.CatBounds;Pet.PlaceCat(area.Right-cat.Width-48,area.Bottom-cat.Height-32);WindowNative.Clamp(Pet);Config.X=Pet.CatBounds.Left;Config.Y=Pet.CatBounds.Top;Config.HasPosition=true;Persist();}Bubble.Refresh();Badge.Refresh();RefreshPanel();UpdateTrayTip();}
+        public void ShowPet(bool locate){if(HeadlessQa)return;if(!Pet.IsVisible)Pet.Show();lastBalloonKey=null;if(locate){var area=WindowNative.WorkArea(Pet,WindowNative.Cursor(Pet));var cat=Pet.CatBounds;Pet.PlaceCat(area.Right-cat.Width-48,area.Bottom-cat.Height-32);Pet.Clamp();Config.X=Pet.CatBounds.Left;Config.Y=Pet.CatBounds.Top;Config.HasPosition=true;Persist();}Bubble.Refresh();Badge.Refresh();RefreshPanel();UpdateTrayTip();}
         public void HidePet(){Pet.Hide();Bubble.Hide();Badge.ReleaseImmediately();Badge.Hide();RefreshPanel();}
         public void PositionBubble(){if(Badge!=null&&Badge.IsVisible)Badge.Position();if(Bubble!=null&&Bubble.IsVisible)Bubble.Position(Pet);}
         public void OpenTasks(){
