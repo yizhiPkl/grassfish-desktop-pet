@@ -8,7 +8,7 @@
 
 **不用安装 Codex，也能用草鱼的日程提醒。** 连接 Codex 只是可选功能。
 
-> 当前发布：**0.1.9.8**。适用于 Windows x64；Codex 联动仍有版本兼容限制。
+> 当前发布：**0.1.9.9**。适用于 Windows x64；Codex 联动仍有版本兼容限制。
 
 ## 第一次用？从这里开始
 
@@ -16,12 +16,12 @@
 
 ### 第一步：下载安装程序
 
-👉 **[点击下载草鱼 0.1.9.8 安装程序](https://github.com/yizhiPkl/grassfish-desktop-pet/releases/download/v0.1.9.8/GrassFish-Setup-0.1.9.8-win-x64.exe)**（约 33 MB）
+👉 **[点击下载草鱼 0.1.9.9 安装程序](https://github.com/yizhiPkl/grassfish-desktop-pet/releases/download/v0.1.9.9/GrassFish-Setup-0.1.9.9-win-x64.exe)**（约 33 MB）
 
-下载后的文件叫：**GrassFish-Setup-0.1.9.8-win-x64.exe**。
+下载后的文件叫：**GrassFish-Setup-0.1.9.9-win-x64.exe**。
 
 - 不要点绿色的 Code 按钮去下载源码，普通使用不需要它。
-- 如果没有开始下载，打开[本版下载页](https://github.com/yizhiPkl/grassfish-desktop-pet/releases/tag/v0.1.9.8)，在 Assets（附件）里选择上面这个 .exe 文件。不要选 Source code，那是源码，不是安装程序。
+- 如果没有开始下载，打开[本版下载页](https://github.com/yizhiPkl/grassfish-desktop-pet/releases/tag/v0.1.9.9)，在 Assets（附件）里选择上面这个 .exe 文件。不要选 Source code，那是源码，不是安装程序。
 - 如果下载打不开，先确认网络能访问 GitHub，再回到本页重新点击下载；不需要登录或申请仓库权限。
 - **只从你信任的项目页面下载。** 当前安装程序还没有发布者数字签名，Windows 可能提示“未知发布者”；不要为了安装关闭杀毒软件。来源不明、文件名不符或校验不一致时，不要运行。
 
@@ -119,7 +119,7 @@
 
 新手建议下载上面的 .exe 安装程序。
 
-如果你想用便携版，可以下载 [0.1.9.8 便携 ZIP](https://github.com/yizhiPkl/grassfish-desktop-pet/releases/download/v0.1.9.8/GrassFish-0.1.9.8-win-x64-portable.zip)，**先全部解压到一个固定文件夹**，再运行里面的 DesktopKitten.exe。不要只把一个 exe 拖出来，也不要直接在压缩包里运行。
+如果你想用便携版，可以下载 [0.1.9.9 便携 ZIP](https://github.com/yizhiPkl/grassfish-desktop-pet/releases/download/v0.1.9.9/GrassFish-0.1.9.9-win-x64-portable.zip)，**先全部解压到一个固定文件夹**，再运行里面的 DesktopKitten.exe。不要只把一个 exe 拖出来，也不要直接在压缩包里运行。
 
 ### 小猫不见了怎么办？
 
@@ -147,16 +147,15 @@
 
 ### 想核对下载文件有没有变化？
 
-下载本版的 [SHA256SUMS.txt](https://github.com/yizhiPkl/grassfish-desktop-pet/releases/download/v0.1.9.8/SHA256SUMS.txt)。[文件校验说明](./docs/文件校验.md)里有一步一步的操作。校验能确认文件一致，**不等于已经获得 Windows 发布者认证**。
+下载本版的 [SHA256SUMS.txt](https://github.com/yizhiPkl/grassfish-desktop-pet/releases/download/v0.1.9.9/SHA256SUMS.txt)。[文件校验说明](./docs/文件校验.md)里有一步一步的操作。校验能确认文件一致，**不等于已经获得 Windows 发布者认证**。
 
-## 0.1.9.8 改了什么？
+## 0.1.9.9 改了什么？
 
-- **舔胸前毛抬头更丝滑**：保留第一版低头与舔毛动画，重做抬头回正过渡（35 帧），去掉反向回折停顿和尾部漂移，自然接回待机呼吸。
-- **任务角标绿圈流畅贴合**：重做液态玻璃任务角标执行中的绿色循环光弧，按内壁真实圆形同心绘制并连续流畅旋转，不再偏心、底部削平或超出圆球边界。
-- **行走坐回与转头色阶对齐**：消除左右拖动松手坐回待机时的单帧切换闪烁，并统一 32 方向转头与行走/基础帧的色彩和边缘表现。
-- **继承 0.1.9.7 与之前功能**：深色壁纸边缘清理、日常小习惯、日程提醒与可选 Codex 联动；0.1.9.0 及以后可在“小窝 → 关于草鱼 → 检查更新”升级，保留个人设置与日程；Codex 兼容范围未扩大。
+- **彻底消除行走坐下与转头闪烁**：将桌面小猫主窗口改为固定尺寸统一透明画布，所有动画状态切换不再修改外层窗口坐标和大小，改在内部画布中将帧图与偏移尺寸原子同步更新，彻底消除走路松手坐回及待机转头时的单帧错位、放大与裁切闪烁。
+- **同步对齐徽标、气泡与工作区贴边**：任务徽标、气泡弹窗与完成悬停命中统一对齐当前片段可视边界，工作区贴边对齐猫咪本体。
+- **继承 0.1.9.8 与之前功能**：35 帧平滑「舔胸前毛」、圆形同心液态玻璃任务绿圈、深色壁纸边缘清理、日常小习惯与日程提醒；0.1.9.0 及以后可在“小窝 → 关于草鱼 → 检查更新”升级，保留个人设置与日程；Codex 兼容范围未扩大。
 
-查看[本版说明与下载](https://github.com/yizhiPkl/grassfish-desktop-pet/releases/tag/v0.1.9.8)或[全部发布版本](https://github.com/yizhiPkl/grassfish-desktop-pet/releases)。仓库的 downloads 文件夹保留的是 0.1.8.1 历史包，新用户请使用上面的新版下载入口。
+查看[本版说明与下载](https://github.com/yizhiPkl/grassfish-desktop-pet/releases/tag/v0.1.9.9)或[全部发布版本](https://github.com/yizhiPkl/grassfish-desktop-pet/releases)。仓库的 downloads 文件夹保留的是 0.1.8.1 历史包，新用户请使用上面的新版下载入口。
 
 ---
 
